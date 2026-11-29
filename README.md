@@ -2,6 +2,7 @@ pycorearray: Python Interface to CoreArray Genomic Data Structure (GDS) Files
 ===
 
 [![CI](https://github.com/CoreArray/pycorearray/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreArray/pycorearray/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pycorearray.svg)](https://pypi.org/project/pycorearray/)
 
 ![LGPLv3](http://www.gnu.org/graphics/lgplv3-88x31.png)
 [GNU Lesser General Public License, LGPL-3](https://www.gnu.org/licenses/lgpl.html)
@@ -16,7 +17,31 @@ This package provides a high-level Python interface to CoreArray Genomic Data St
 
 ## Package Maintainer
 
-Dr. Xiuwen Zheng ([zhengxwen@gmail.com](zhengxwen@gmail.com))
+Dr. Xiuwen Zheng ([zhengxwen@gmail.com](mailto:zhengxwen@gmail.com))
+
+
+## Installation
+
+```sh
+pip install pycorearray
+```
+
+Wheels are available for Linux (x86_64, aarch64) and macOS (x86_64, arm64),
+with cloud storage access built in. On other platforms, pip builds pycorearray
+from source; see [Prerequisites](#prerequisites).
+
+The development version on GitHub:
+
+```sh
+pip install git+https://github.com/CoreArray/pycorearray.git
+```
+
+Or, from a checkout, build the extension in place:
+
+```sh
+python3 setup.py build_ext --inplace
+python3 -m pytest tests/   # run the tests and the examples in the docstrings
+```
 
 
 ## Prerequisites
@@ -25,7 +50,8 @@ Python 3.10 or later
 
 NumPy 1.25 or later
 
-liblzma in [xz](https://tukaani.org/xz/) utilities (for XZ/LZMA compression).
+Building from source needs liblzma in [xz](https://tukaani.org/xz/) utilities
+(for XZ/LZMA compression).
 The bundled CoreArray sources also build in ZLIB and LZ4, so the supported
 compression methods are: `ZIP`/`ZIP_RA` (zlib), `LZMA`/`LZMA_RA` (xz), and
 `LZ4`/`LZ4_RA`.
@@ -39,20 +65,6 @@ OpenSSL (libcrypto) to sign S3 and Azure requests; macOS uses its system
 libcurl and CommonCrypto. On Debian/Ubuntu: `sudo apt-get install
 libcurl4-openssl-dev libssl-dev`. Without them, or with the environment
 variable `PYCOREARRAY_NO_CLOUD=1`, pycorearray is built without cloud access.
-
-
-## Installation
-
-```sh
-pip install git+https://github.com/CoreArray/pycorearray.git
-```
-
-Or, from a checkout, build the extension in place:
-
-```sh
-python3 setup.py build_ext --inplace
-python3 -m pytest tests/   # run the tests and the examples in the docstrings
-```
 
 
 ## Citation
