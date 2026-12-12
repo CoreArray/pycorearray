@@ -68,8 +68,8 @@ extern "C" {
 
 	// ==================================================================
 
-	/// Version of package pycorearray: v0.2.1
-	#define PYCOREARRAY_VERSION 0x000201
+	/// Version of package pycorearray: v0.2.2
+	#define PYCOREARRAY_VERSION 0x000202
 
 
 	// [[ ********
