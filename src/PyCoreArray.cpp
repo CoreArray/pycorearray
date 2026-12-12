@@ -246,6 +246,9 @@ COREARRAY_DLL_EXPORT PyObject* GDS_Py_Array_Read(PdAbstractArray Obj,
 
 		// create a numpy array object
 		PyObject *rv_ans = PyArray_SimpleNew(ndim, dims, npy_type);
+		// nothing to read
+		if (PyArray_SIZE((PyArrayObject*)rv_ans) <= 0)
+			return rv_ans;
 
 		// read
 		if (bool_factor)
@@ -291,7 +294,7 @@ COREARRAY_DLL_EXPORT PyObject* GDS_Py_Array_Read(PdAbstractArray Obj,
 					x = PyList_GET_ITEM(Levels, v-1);
 				else
 					x = Py_None;
-				Py_INCREF(x);
+				// PyArray_SETITEM() holds its own reference to x
 				PyArray_SETITEM((PyArrayObject*)rv_ans, (char*)p++, x);
 			}
 			Py_DECREF(Levels);
@@ -315,7 +318,10 @@ COREARRAY_DLL_EXPORT PyObject* GDS_Py_Array_Read(PdAbstractArray Obj,
 			for (size_t i=0; i < strbuf.size(); i++)
 			{
 				UTF8String &s = strbuf[i];
-				PyArray_SETITEM((PyArrayObject*)rv_ans, (char*)p++, PYSTR_SET2(&s[0], s.size()));
+				// PyArray_SETITEM() holds its own reference to x
+				PyObject *x = PYSTR_SET2(&s[0], s.size());
+				PyArray_SETITEM((PyArrayObject*)rv_ans, (char*)p++, x);
+				Py_XDECREF(x);
 			}
 		}
 

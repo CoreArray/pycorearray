@@ -137,6 +137,37 @@ def test_strings_and_append():
 		f.close()
 
 
+def test_read_empty_selection():
+	f = pycorearray.gdsfile()
+	f.open(pycorearray.get_example_path('ceu_exon.gds'))
+	try:
+		for nm in ('sample.id', 'allele', 'position', 'annotation/filter'):
+			n = f.root().index(nm)
+			m = n.description()['dim'][0]
+			v = n.readex([np.zeros(m, dtype=bool)])
+			assert v.shape == (0,) and v.dtype == n.read().dtype, nm
+	finally:
+		f.close()
+
+
+def test_read_no_leak():
+	# the str objects should be released with the array
+	import gc, sys
+	f = pycorearray.gdsfile()
+	f.open(pycorearray.get_example_path('ceu_exon.gds'))
+	try:
+		for nm in ('sample.id', 'annotation/filter'):
+			n = f.root().index(nm)
+			for i in range(5): n.read()
+			gc.collect()
+			b = sys.getallocatedblocks()
+			for i in range(50): n.read()
+			gc.collect()
+			assert sys.getallocatedblocks() - b < 40, nm
+	finally:
+		f.close()
+
+
 def test_folders_attrs_exist_delete():
 	fn = os.path.join(tempfile.mkdtemp(), 'tree.gds')
 	f = pycorearray.gdsfile(); f.create(fn)
