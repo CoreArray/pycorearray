@@ -235,6 +235,11 @@ class gdsfile:
 
 		Create a new CoreArray Genomic Data Structure (GDS) file.
 
+		The file is closed automatically when this object is garbage
+		collected, even if nodes obtained from it are still in use, and these
+		nodes become invalid. Keep this object while using its nodes, or close
+		the file by close().
+
 		Parameters
 		----------
 		filename : str
@@ -268,6 +273,11 @@ class gdsfile:
 		"""Open an GDS file
 
 		Open an existing file of CoreArray Genomic Data Structure (GDS) for reading or writing.
+
+		The file is closed automatically when this object is garbage
+		collected, even if nodes obtained from it are still in use, and these
+		nodes become invalid. Keep this object while using its nodes, or close
+		the file by close().
 
 		Parameters
 		----------
@@ -318,6 +328,11 @@ class gdsfile:
 
 		Close a CoreArray Genomic Data Structure (GDS) file.
 
+		A GDS file is also closed automatically, with its data written to
+		disk, when its gdsfile object is garbage collected, i.e., when no
+		variable refers to the object any more. Nodes obtained from the file
+		do not keep it open, and they become invalid once it is closed.
+
 		Returns
 		-------
 		None
@@ -336,6 +351,15 @@ class gdsfile:
 		"""Synchronize a GDS file
 
 		Write the data cached in memory to disk.
+
+		A compressed node still in writing mode (see gdsnode.readmode()) is an
+		exception: its compressed data are complete only after readmode() or
+		close() is called, and sync() does not complete them. If Python stops
+		unexpectedly before that, the data of this node cannot be read from
+		the file, while the other nodes can still be read. To keep the node
+		readable in such a case, call readmode() on it before sync(); no more
+		data can be appended to it afterwards, unless it is decompressed by
+		compression('').
 
 		Returns
 		-------
@@ -1014,6 +1038,12 @@ class gdsnode:
 
 		A compressed node stays open for appending after add() (closezip=False,
 		as in R), and readmode() should be called before reading it.
+
+		In writing mode, the compressed data in the file are complete only
+		after readmode() or gdsfile.close() is called, even if gdsfile.sync()
+		has been called. If Python stops unexpectedly before that, the data of
+		the node cannot be read from the file. Calling readmode() once all
+		data have been added avoids this.
 
 		Returns
 		-------
