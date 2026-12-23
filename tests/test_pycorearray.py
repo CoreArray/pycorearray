@@ -3,7 +3,8 @@
 Run directly (``python tests/test_pycorearray.py``) or under pytest.
 Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
-and their _RA variants), appending to compressed nodes, multi-dimensional
+and their _RA variants), appending to compressed nodes, compressed and
+damaged nodes in a file opened again, multi-dimensional
 arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
@@ -468,6 +469,157 @@ def test_compressed_append():
 		assert np.array_equal(r.index('c').read(), np.tile(x, 2))
 	finally:
 		f.close()
+
+
+def test_copyto_vl_int():
+	# a copy of more than 8192 elements failed, and a smaller one could not
+	# be read after the file was opened again (gdsfmt 1.50.2)
+	fn = os.path.join(tempfile.mkdtemp(), 'vl.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for nm, st, x in (('a', 'vl_int', np.arange(-5000, 5000)),
+				('b', 'vl_uint', np.arange(20000)), ('c', 'vl_int', np.arange(100))):
+			n = r.add(nm, x, storage=st)
+			assert np.array_equal(r.copyto(nm + '2', n).read(), x), nm
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		r = f.root()
+		for nm in ('a', 'b', 'c'):
+			n = r.index(nm + '2')
+			assert n.description()['storage'] == r.index(nm).description()['storage']
+			assert np.array_equal(n.read(), r.index(nm).read()), nm
+	finally:
+		f.close()
+
+
+def test_compressed_reopen():
+	# in a file opened again for writing, appending to a compressed node gave
+	# no error but crashed when the file was closed; compression() on a node
+	# with no element did not save the new method (gdsfmt 1.50.2, #15)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'z.gds')
+	x = np.arange(100, dtype=np.int32)
+	methods = ['', 'ZIP', 'LZ4_RA']
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		r.add('x', x, compress='ZIP')
+		for m in methods:
+			r.add('e_' + m, storage='int32', compress='ZIP_RA').compression(m)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+	try:
+		n = f.root().index('x')
+		try:
+			n.append(x)
+			assert False, 'append() should fail on a compressed node'
+		except RuntimeError as e:
+			assert 'compression' in str(e)
+		for m in methods:
+			n = f.root().index('e_' + m)
+			assert n.description()['compress'].split('.')[0] == m, m
+			assert n.read().shape == (0,), m
+		f.root().index('e_').append(x)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		assert np.array_equal(f.root().index('x').read(), x)
+		assert np.array_equal(f.root().index('e_').read(), x)
+	finally:
+		f.close()
+
+
+def test_addfile_compression_reopen():
+	# compression() on an embedded file in a file opened again was not saved,
+	# getfile() then wrote an empty file, and its data stayed in the file
+	# after delete() and cleanup_gds() (gdsfmt 1.50.2)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'af.gds')
+	ext = os.path.join(d, 'payload.bin')
+	payload = bytes(range(256)) * 400
+	with open(ext, 'wb') as fh:
+		fh.write(payload)
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		f.root().addfile('payload', ext)
+		f.root().add('y', np.arange(10, dtype=np.int32))
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+	try:
+		n = f.root().index('payload')
+		n.compression('ZIP')
+		n.putattr('a', 1)
+	finally:
+		f.close()
+	# the space of the uncompressed data is freed by cleanup_gds()
+	pycorearray.cleanup_gds(fn, verbose=False)
+	assert os.path.getsize(fn) < len(payload) // 4
+	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+	try:
+		out = os.path.join(d, 'out.bin')
+		f.root().index('payload').getfile(out)
+		with open(out, 'rb') as fh:
+			assert fh.read() == payload
+		f.root().delete('payload')
+	finally:
+		f.close()
+	pycorearray.cleanup_gds(fn, verbose=False)
+	assert os.path.getsize(fn) < 1000
+
+
+def _damage_zra(fn):
+	# damage the header of the only ZIP_RA stream in a file
+	with open(fn, 'rb') as fh:
+		b = fh.read()
+	assert b.count(b'ZRA\x10') == 1
+	with open(fn, 'wb') as fh:
+		fh.write(b.replace(b'ZRA\x10', b'QQQ\x10'))
+
+
+def test_damaged_compressed_node():
+	# a node whose compressed data cannot be decoded is loaded, reading it
+	# gives the error, and the file can be closed (gdsfmt 1.50.2)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'bad.gds')
+	ext = os.path.join(d, 'payload.bin')
+	with open(ext, 'wb') as fh:
+		fh.write(b'abc' * 100000)
+	for embed in (False, True):
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			r = f.root()
+			if embed:
+				r.addfile('x', ext, compress='ZIP_RA')
+			else:
+				r.add('x', np.arange(100000, dtype=np.int32), compress='ZIP_RA',
+					closezip=True)
+			r.add('y', np.arange(10, dtype=np.int32))
+		finally:
+			f.close()
+		_damage_zra(fn)
+		f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+		try:
+			n = f.root().index('x')
+			try:
+				if embed:
+					n.getfile(os.path.join(d, 'out.bin'))
+				else:
+					n.read()
+				assert False, 'reading damaged data should fail'
+			except (OSError, RuntimeError) as e:
+				assert 'random access' in str(e)
+			assert list(f.root().index('y').read()) == list(range(10))
+			n.delete()
+		finally:
+			f.close()
+		pycorearray.cleanup_gds(fn, verbose=False)
+		assert os.path.getsize(fn) < 1000, embed
 
 
 def test_c_api_capsule():
