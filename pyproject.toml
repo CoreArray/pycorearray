@@ -33,6 +33,7 @@ dependencies = ["numpy>=1.25"]
 [project.urls]
 Homepage = "https://github.com/CoreArray/pycorearray"
 Issues = "https://github.com/CoreArray/pycorearray/issues"
+Changelog = "https://github.com/CoreArray/pycorearray/blob/master/CHANGELOG.md"
 
 [tool.setuptools]
 packages = ["pycorearray", "pycorearray.data", "pycorearray.include"]

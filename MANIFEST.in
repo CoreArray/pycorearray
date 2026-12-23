@@ -1,4 +1,4 @@
-include README.md
+include README.md CHANGELOG.md
 recursive-include pycorearray/include *.h
 recursive-include src *.h
 recursive-include src *.cpp
