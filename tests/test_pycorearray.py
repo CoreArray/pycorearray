@@ -553,6 +553,7 @@ def test_addfile_compression_reopen():
 	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
 	try:
 		n = f.root().index('payload')
+		assert n.description()['compress'] == ''
 		n.compression('ZIP')
 		n.putattr('a', 1)
 	finally:
@@ -562,8 +563,12 @@ def test_addfile_compression_reopen():
 	assert os.path.getsize(fn) < len(payload) // 4
 	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
 	try:
+		n = f.root().index('payload')
+		d_ = n.description()
+		assert d_['encoder'] == 'ZIP' and d_['compress'] == 'ZIP.def'
+		assert 0 < d_['cpratio'] < 0.25 and d_['size'] == len(payload)
 		out = os.path.join(d, 'out.bin')
-		f.root().index('payload').getfile(out)
+		n.getfile(out)
 		with open(out, 'rb') as fh:
 			assert fh.read() == payload
 		f.root().delete('payload')
@@ -606,6 +611,7 @@ def test_damaged_compressed_node():
 		f = pycorearray.gdsfile(); f.open(fn, readonly=False)
 		try:
 			n = f.root().index('x')
+			assert n.description()['compress'].startswith('ZIP_RA'), embed
 			try:
 				if embed:
 					n.getfile(os.path.join(d, 'out.bin'))

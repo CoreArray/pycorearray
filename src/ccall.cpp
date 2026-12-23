@@ -682,6 +682,21 @@ PY_EXPORT PyObject* gdsnDesp(PyObject *self, PyObject *args)
 			}
 		} else {
 			dim = Py_None; Py_INCREF(dim);
+			// a stream container (e.g., a file added by addfile())
+			if (dynamic_cast<CdGDSStreamContainer*>(Obj))
+			{
+				CdGDSStreamContainer *_Obj = (CdGDSStreamContainer*)Obj;
+				if (_Obj->PipeInfo())
+				{
+					encoder = _Obj->PipeInfo()->Coder();
+					compress = _Obj->PipeInfo()->CoderParam();
+					if (_Obj->PipeInfo()->StreamTotalIn() > 0)
+					{
+						cpratio = (double)_Obj->PipeInfo()->StreamTotalOut() /
+							_Obj->PipeInfo()->StreamTotalIn();
+					}
+				}
+			}
 		}
 
 		// object size
