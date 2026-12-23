@@ -5,6 +5,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-22
+
 ### Changed
 
 - The bundled CoreArray library is updated to the version in the R package
@@ -91,7 +93,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Support for Python 2.7.
 
-[Unreleased]: https://github.com/CoreArray/pycorearray/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/CoreArray/pycorearray/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/CoreArray/pycorearray/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/CoreArray/pycorearray/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/CoreArray/pycorearray/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/CoreArray/pycorearray/releases/tag/v0.2.0
