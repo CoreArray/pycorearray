@@ -83,6 +83,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `count`) could overwrite its data or make it unreadable. With
   `permute=True`, `setdim()` on such a node can only change the first
   dimension, and gives an error otherwise.
+- UTF-16 string nodes ("string16", "cstring16" and "fstring16") could not be
+  read: `read()` and `readex()` gave the error "Data type is not supported."
+  `cvt='utf16'` gave the same error on any string node; it now gives the
+  strings, as `cvt='utf8'` does.
 - `description()` of a node added by `addfile()` did not give its "encoder",
   "compress" and "cpratio", and `show()` did not show its compression method.
 

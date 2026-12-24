@@ -5,7 +5,7 @@ Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
-assigned or copied to themselves, multi-dimensional
+assigned or copied to themselves, UTF-16 strings, multi-dimensional
 arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
@@ -820,6 +820,38 @@ def test_write_strings():
 			n = f.root().index(st)
 			assert list(n.read()) == ans[st], st
 			assert list(n.read(start=[70100], count=[100])) == ans[st][70100:70200], st
+	finally:
+		f.close()
+
+
+def test_utf16_strings():
+	# UTF-16 string nodes could not be read: "Data type is not supported."
+	x = ['abc', '', 'éx café', '中文字符', 'emoji 😀🧬', 'a' * 300] * 15000
+	fn = os.path.join(tempfile.mkdtemp(), 'u16.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		for st in ('string16', 'cstring16', 'fstring16'):
+			for cp in ('', 'ZIP_RA'):
+				f.root().add(st + cp, x, storage=st, compress=cp, closezip=True)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		for st in ('string16', 'cstring16', 'fstring16'):
+			for cp in ('', 'ZIP_RA'):
+				n = f.root().index(st + cp)
+				v = n.read()
+				assert v.dtype == object and list(v) == x, (st, cp)
+				assert list(n.read(start=[69998], count=[5])) == x[69998:70003]
+				assert list(n.readex([np.arange(len(x)) % 7 == 4])) == x[4::7]
+				assert list(n.read(cvt='utf16')) == x and list(n.read(cvt='utf8')) == x
+	finally:
+		f.close()
+	# cvt='utf16' on a UTF-8 node
+	f = pycorearray.gdsfile(); f.open(pycorearray.get_example_path('ceu_exon.gds'))
+	try:
+		n = f.root().index('sample.id')
+		assert list(n.read(cvt='utf16')) == list(n.read())
 	finally:
 		f.close()
 

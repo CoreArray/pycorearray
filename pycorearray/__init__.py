@@ -677,7 +677,7 @@ class gdsnode:
 			the length of each dimnension, -1 indicates that all entries along that dimension should be read, starting from 'start'
 		cvt : str
 			'': no conversion; 'int8', 'uint8', 'int16', 'uint16', 'int32', 'uint32', 'int64', 'uint64': signed and unsigned integer;
-			'utf8': UTF-8 string; 'utf16': UTF-16 string
+			'utf8' or 'utf16': strings (str objects, whatever the encoding in the file)
 
 		Returns
 		-------
@@ -718,7 +718,7 @@ class gdsnode:
 			bool vectors indicating dimension selection, or None for all entries along that dimension
 		cvt : str
 			'': no conversion; 'int8', 'uint8', 'int16', 'uint16', 'int32', 'uint32', 'int64', 'uint64': signed and unsigned integer;
-			'utf8': UTF-8 string; 'utf16': UTF-16 string
+			'utf8' or 'utf16': strings (str objects, whatever the encoding in the file)
 
 		Returns
 		-------

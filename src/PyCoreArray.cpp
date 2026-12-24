@@ -212,12 +212,14 @@ COREARRAY_DLL_EXPORT PyObject* GDS_Py_Array_Read(PdAbstractArray Obj,
 					SV = svUInt64;
 				else if (SV == svCustomFloat)
 					SV = svFloat64;
-				else if (SV == svCustomStr)
-					SV = svStrUTF8;
+				else if ((SV == svCustomStr) || (SV == svStrUTF16))
+					SV = svStrUTF8;  // UTF-16 and UTF-32 strings, as in R
 				if ((0 <= SV) && (SV < sizeof(sv2npy)/sizeof(NPY_TYPES)))
 					npy_type = sv2npy[SV];
 			}
 		} else {
+			// Python strings are created from UTF-8
+			if (SV == svStrUTF16) SV = svStrUTF8;
 			if ((0 <= SV) && (SV < sizeof(sv2npy)/sizeof(NPY_TYPES)))
 				npy_type = sv2npy[SV];
 		}
