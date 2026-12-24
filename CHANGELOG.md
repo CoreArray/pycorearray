@@ -5,12 +5,17 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.2.3] - 2026-12-22
+## [0.2.3] - 2026-12-24
 
 ### Changed
 
 - The bundled CoreArray library is updated to the version in the R package
-  gdsfmt v1.50.2, which fixes the first five bugs below.
+  gdsfmt v1.50.2, which fixes the bugs below, except the two on copying a
+  folder into itself and on `description()`, which are fixed in pycorearray.
+- `copyto()` copies the compressed blocks of a variable-length string node of
+  at least 65536 elements as they are, when the node uses a random-access
+  compression method (e.g., "ZIP_RA"), instead of decompressing and
+  compressing them again.
 - The docstrings of `gdsfile.create()`, `gdsfile.open()` and `gdsfile.close()`
   explain that a GDS file is closed when its `gdsfile` object is garbage
   collected, even if nodes obtained from it are still in use, and these nodes
@@ -42,6 +47,42 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when the file was closed. Now such a node is loaded as usual, reading its
   data gives the error, the other nodes are not affected, and deleting it
   removes its data.
+- `copyto()` did not keep the offset and scale of a packed real node (e.g.,
+  "packedreal16"): the new node had the default ones, so its values were
+  rounded to a different precision, or NaN if out of range.
+- `node.assign(node)` emptied the node; it now leaves the node as it is.
+- `folder.copyto(name, folder)`, copying a folder into itself, did not stop:
+  it filled the GDS file with nested copies of the folder until Python
+  crashed. It now gives the error "Should not copy the node(s) into its sub
+  folder."
+- Appending data to a node saved a wrong dimension without an error if the
+  length of the first dimension (the one that grows) exceeded 2^31-1: the
+  node could not be loaded after the file was opened again, or had far fewer
+  elements. It now gives the error "Too many elements to append: ..." before
+  writing any data.
+- `compression()` on an existing "vl_int" or "vl_uint" node lost the last
+  part of its data, unless every value took one byte (e.g., from -64 to 63
+  for "vl_int").
+- `compression()` could damage the data of a node of any storage type, when
+  the data had just been written by `write()` or `setdim()` and were still in
+  the memory buffer.
+- The values of a variable-length string node could be wrong or unreadable if
+  its length was changed (by `valdim` in `add()`, by `setdim()`, or by
+  `write()` without `start` and `count`), usually after more data were
+  appended.
+- Appending data to a variable-length string node saved without the offset
+  index (by gdsfmt before v1.49.12, or by `pygds`) could give wrong values in
+  random access, if its compression method or dimension had been changed by
+  `compression()` or `setdim()` before.
+- After `write(val, start, count)` replaced strings in a variable-length
+  string node, reading the node could return wrong strings until the file was
+  opened again; if the new strings were shorter, data appended after
+  reopening the file made the node unreadable.
+- Changing the length of a "vl_int", "vl_uint" or sparse ("sp.*") node (by
+  `valdim` in `add()`, by `setdim()`, or by `write()` without `start` and
+  `count`) could overwrite its data or make it unreadable. With
+  `permute=True`, `setdim()` on such a node can only change the first
+  dimension, and gives an error otherwise.
 - `description()` of a node added by `addfile()` did not give its "encoder",
   "compress" and "cpratio", and `show()` did not show its compression method.
 

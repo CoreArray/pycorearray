@@ -4,7 +4,8 @@ Run directly (``python tests/test_pycorearray.py``) or under pytest.
 Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
-damaged nodes in a file opened again, multi-dimensional
+damaged nodes in a file opened again, resizing variable-length nodes, nodes
+assigned or copied to themselves, multi-dimensional
 arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
@@ -626,6 +627,201 @@ def test_damaged_compressed_node():
 			f.close()
 		pycorearray.cleanup_gds(fn, verbose=False)
 		assert os.path.getsize(fn) < 1000, embed
+
+
+def _strings(rng, n):
+	return ['gene%05d|%s' % (rng.integers(20000), 'éx' * int(rng.integers(8)))
+		for i in range(n)]
+
+
+def test_self_reference():
+	# assign(x, x) emptied x, and copying a folder into itself never returned
+	# (gdsfmt 1.50.2)
+	rng = np.random.default_rng(1000)
+	fn = os.path.join(tempfile.mkdtemp(), 'self.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for st in ('int32', 'float64', 'bit2', 'vl_int', 'string', 'sp.int32'):
+			for n in (70003, 10):
+				if st == 'string':
+					x = [str(v) for v in rng.integers(1, 10**6, n)]
+				elif st == 'sp.int32':
+					x = np.zeros(n, dtype=np.int32); x[::7] = 1
+				else:
+					x = rng.integers(0, 4, n).astype(np.float64 if st == 'float64' else np.int32)
+				a = r.add('%s_%d' % (st, n), x, storage=st)
+				a.assign(a)
+				assert list(a.read()) == list(x), (st, n)
+		d = r.addfolder('dir')
+		d.add('x', np.arange(10, dtype=np.int32))
+		s = d.addfolder('sub')
+		for target in (d, s):
+			try:
+				target.copyto('copy', d)
+				assert False, 'copying a folder into itself should fail'
+			except RuntimeError as e:
+				assert 'sub folder' in str(e)
+		assert d.ls() == ['x', 'sub'] and s.ls() == []
+	finally:
+		f.close()
+
+
+def test_copyto_packedreal():
+	# copyto() did not keep the offset and scale of a packed real node
+	f = pycorearray.gdsfile(); f.create(os.path.join(tempfile.mkdtemp(), 'pr.gds'))
+	try:
+		r = f.root()
+		x = np.round(np.linspace(100, 101, 1000), 3)
+		n = r.add('p', x, storage='packedreal16', offset=100.5, scale=0.0001)
+		assert np.array_equal(r.copyto('p2', n).read(), n.read())
+	finally:
+		f.close()
+
+
+def test_append_too_long():
+	# appending past a length of 2^31-1 saved a wrong dimension (gdsfmt 1.50.2)
+	fn = os.path.join(tempfile.mkdtemp(), 'long.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		n = f.root().add('x', storage='sp.int8')
+		n.setdim([2**31 - 1])
+		try:
+			n.append(np.array([1, 2], dtype=np.int8))
+			assert False, 'append() should fail'
+		except OSError as e:
+			assert 'Too many elements' in str(e)
+	finally:
+		f.close()
+	# a few hundred bytes, since a sparse node stores no zero
+	assert os.path.getsize(fn) < 4096
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		assert f.root().index('x').description()['dim'] == [2**31 - 1]
+	finally:
+		f.close()
+	os.remove(fn)
+
+
+def test_vl_int_compression():
+	# compression() lost the end of a "vl_int" or "vl_uint" node, and could
+	# damage a node just resized by setdim() (gdsfmt 1.50.2)
+	fn = os.path.join(tempfile.mkdtemp(), 'vlz.gds')
+	x = np.arange(100000, dtype=np.int64) * 1000
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for st in ('vl_int', 'vl_uint'):
+			r.add(st, x, storage=st)
+			assert np.array_equal(r.add(st + '_z', x, storage=st).compression(
+				'ZIP').readmode().read(), x), st
+			n = r.add(st + '_d', x, storage=st)
+			n.setdim([100500])
+			n.compression('ZIP').readmode()
+			assert np.array_equal(n.read(), np.concatenate([x, np.zeros(500, int)])), st
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+	try:
+		for st in ('vl_int', 'vl_uint'):
+			f.root().index(st).compression('LZ4_RA')
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		for st in ('vl_int', 'vl_uint'):
+			assert np.array_equal(f.root().index(st).read(), x), st
+			assert np.array_equal(f.root().index(st + '_z').read(), x), st
+	finally:
+		f.close()
+
+
+def test_resize_variable_length():
+	# changing the length of a variable-length string, "vl_int", "vl_uint" or
+	# sparse node, then appending, gave wrong or unreadable data (gdsfmt 1.50.2)
+	rng = np.random.default_rng(1000)
+	fn = os.path.join(tempfile.mkdtemp(), 'resize.gds')
+	ans = {}
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for st in ('string', 'cstring', 'string32', 'cstring32', 'vl_int',
+				'vl_uint', 'sp.int32', 'sp.real64'):
+			if 'string' in st:
+				x, y, z = _strings(rng, 70000), _strings(rng, 500), ['']
+			else:
+				x = rng.integers(0, 10**6, 70000)
+				if st.startswith('sp.'): x[x % 13 != 0] = 0
+				y, z = x[:500], [0]
+				x, y = list(x), list(y)
+			a = r.add(st + ' grow', x, storage=st)
+			a.setdim([70100]); a.append(y if 'string' in st else np.array(y))
+			ans[st + ' grow'] = x + z * 100 + y
+			b = r.add(st + ' shrink', x, storage=st)
+			b.setdim([69000]); b.append(y if 'string' in st else np.array(y))
+			ans[st + ' shrink'] = x[:69000] + y
+			c = r.add(st + ' valdim', x, storage=st, valdim=[70010])
+			c.append(y if 'string' in st else np.array(y))
+			ans[st + ' valdim'] = x + z * 10 + y
+			for nm in ('grow', 'shrink', 'valdim'):
+				n = r.index(st + ' ' + nm)
+				e = ans[st + ' ' + nm]
+				assert list(n.read()) == e, (st, nm)
+				for i in (len(e) - 3, 65534, 35000, 7):
+					assert list(n.read(start=[i], count=[3])) == e[i:i+3], (st, nm, i)
+			if 'string' not in st:
+				# only the first dimension can be changed with permute=True
+				m = r.add(st + ' mat', np.zeros((100, 4), dtype=np.int32), storage=st)
+				try:
+					m.setdim([100, 5], permute=True)
+					assert False, 'setdim() should fail'
+				except OSError as e:
+					assert 'can be resized' in str(e)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		for nm, e in ans.items():
+			assert list(f.root().index(nm).read()) == e, nm
+	finally:
+		f.close()
+
+
+def test_write_strings():
+	# after write() replaced strings, reading gave wrong strings until the
+	# file was opened again, and appending after reopening it could make the
+	# node unreadable (gdsfmt 1.50.2)
+	rng = np.random.default_rng(1000)
+	fn = os.path.join(tempfile.mkdtemp(), 'ws.gds')
+	ans = {}
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		for st in ('string', 'cstring'):
+			x = _strings(rng, 70000)
+			n = f.root().add(st, x, storage=st)
+			n.write(['L' * 30] * 100, start=[1000], count=[100])
+			n.write(['s'] * 100, start=[50000], count=[100])
+			ans[st] = x[:1000] + ['L' * 30] * 100 + x[1100:50000] + ['s'] * 100 + x[50100:]
+			assert list(n.read()) == ans[st], st
+			assert list(n.read(start=[49999], count=[3])) == ans[st][49999:50002], st
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+	try:
+		for st in ('string', 'cstring'):
+			y = _strings(rng, 300)
+			f.root().index(st).append(y)
+			ans[st] += y
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		for st in ('string', 'cstring'):
+			n = f.root().index(st)
+			assert list(n.read()) == ans[st], st
+			assert list(n.read(start=[70100], count=[100])) == ans[st][70100:70200], st
+	finally:
+		f.close()
 
 
 def test_c_api_capsule():

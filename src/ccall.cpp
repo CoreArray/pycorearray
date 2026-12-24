@@ -1596,8 +1596,8 @@ PY_EXPORT PyObject* gdsnCopyTo(PyObject *self, PyObject *args)
 		CdGDSObj *SObj = get_obj(sidx, sptr);
 		if (!dynamic_cast<CdGDSAbsFolder*>(Obj))
 			throw ErrGDSFmt("'node' should be a folder.");
-		if (dynamic_cast<CdGDSAbsFolder*>(SObj) &&
-			static_cast<CdGDSAbsFolder*>(SObj)->HasChild(Obj, true))
+		if (dynamic_cast<CdGDSAbsFolder*>(SObj) && ((SObj == Obj) ||
+			static_cast<CdGDSAbsFolder*>(SObj)->HasChild(Obj, true)))
 			throw ErrGDSFmt("Should not copy the node(s) into its sub folder.");
 		CdGDSAbsFolder *Folder = static_cast<CdGDSAbsFolder*>(Obj);
 		UTF8String s = UTF8Text(name);
