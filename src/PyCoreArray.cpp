@@ -515,7 +515,17 @@ COREARRAY_DLL_EXPORT void GDS_File_Close(PdGDSFile File)
 			}
 		}
 	}
-	if (File) delete File;
+	if (File)
+	{
+		// the destructor gives no error
+		try {
+			File->CloseFile();
+		} catch (...) {
+			delete File;
+			throw;
+		}
+		delete File;
+	}
 }
 
 

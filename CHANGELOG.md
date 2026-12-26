@@ -5,6 +5,34 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The bundled CoreArray library is updated to the version in the R package
+  gdsfmt v1.50.3, which fixes the bugs below.
+- Reading a variable-length string node at many positions that are close but
+  not adjacent (e.g., `read()` of every third string) is faster: the offset
+  index in the GDS file is read only when it can move the position forward.
+
+### Fixed
+
+- Python was terminated if the data could not be saved (e.g., disk full) by
+  `close()`, `getfile()` or `unload()`; now there is an error, and `close()`
+  closes the file anyway.
+- `putattr()` gives an error on a node that could not be loaded from the file.
+- When the description of a folder, a label, a virtual folder or a node added
+  by `addfile()` was damaged in the GDS file, Python was terminated when the
+  file was closed, and until then the node looked like an empty one; now it is
+  shown as an unknown node, as a damaged array is.
+- Python could crash on a node with damaged attributes.
+- `delete()` crashed Python in a damaged GDS file, if the data of the node were
+  also the data or the description of another node or the description of the
+  node itself.
+- A virtual folder linking to its own GDS file, directly or via other files, is
+  not opened any more, since it opened the file again inside itself;
+  `description()` gives the reason.
+- A virtual folder could not be deleted, replaced or copied if its linked file
+  did not exist.
+
 ## [0.2.3] - 2026-12-24
 
 ### Changed

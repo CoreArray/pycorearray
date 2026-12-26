@@ -206,6 +206,8 @@ static const char *ERR_READ_ONLY =
 	"Read-only and please call 'compression(\"\")' before writing.";
 static const char *ERR_NO_DATA =
 	"There is no data field.";
+static const char *ERR_UNKNOWN_NODE =
+	"The GDS node could not be loaded from the file.";
 
 
 // ----------------------------------------------------------------------------
@@ -1433,6 +1435,7 @@ PY_EXPORT PyObject* gdsnPutAttr(PyObject *self, PyObject *args)
 		return NULL;
 	COREARRAY_TRY
 		CdGDSObj *Obj = get_obj(nidx, ptr_int);
+		if (dynamic_cast<CdGDSUnknown*>(Obj)) throw ErrGDSFmt(ERR_UNKNOWN_NODE);
 		CdAny *p;
 		if (Obj->Attribute().HasName(UTF8Text(name)))
 		{
@@ -1707,9 +1710,12 @@ PY_EXPORT PyObject* gdsnGetFile(PyObject *self, PyObject *args)
 		if (!dynamic_cast<CdGDSStreamContainer*>(Obj))
 			throw ErrGDSFmt("It is not a stream container!");
 		CdGDSStreamContainer *_Obj = static_cast<CdGDSStreamContainer*>(Obj);
-		TdAutoRef<CdBufStream> file(new CdBufStream(
-			new CdFileStream(out_fn, CdFileStream::fmCreate)));
+		CdFileStream *fs = new CdFileStream(out_fn, CdFileStream::fmCreate);
+		TdAutoRef<CdBufStream> file(new CdBufStream(fs));
 		_Obj->CopyTo(*file.get());
+		// the destructors give no error
+		file.get()->FlushWrite();
+		fs->Close();
 	COREARRAY_CATCH_NONE
 }
 

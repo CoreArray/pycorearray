@@ -333,6 +333,9 @@ class gdsfile:
 		variable refers to the object any more. Nodes obtained from the file
 		do not keep it open, and they become invalid once it is closed.
 
+		If the data cannot be saved (e.g., the disk is full), an error is
+		given, and the file is closed anyway.
+
 		Returns
 		-------
 		None
@@ -342,9 +345,11 @@ class gdsfile:
 		create : create a GDS file
 		open : open an existing GDS file
 		"""
-		cc.close_gds(self.fileid)
+		# the file is closed even if there is an error in saving its data
+		fileid = self.fileid
 		self.fileid = -1
 		self.filename = ''
+		cc.close_gds(fileid)
 
 
 	def sync(self):

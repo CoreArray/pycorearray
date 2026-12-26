@@ -5,8 +5,8 @@ Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
-assigned or copied to themselves, UTF-16 strings, multi-dimensional
-arrays, sub-region writes, append,
+assigned or copied to themselves, UTF-16 strings, virtual folders, errors in
+saving data, multi-dimensional arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -852,6 +852,111 @@ def test_utf16_strings():
 	try:
 		n = f.root().index('sample.id')
 		assert list(n.read(cvt='utf16')) == list(n.read())
+	finally:
+		f.close()
+
+
+def test_virtual_folders():
+	# a virtual folder linking to its own file, and one whose linked file does
+	# not exist (gdsfmt 1.50.3)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'v.gds'); fn2 = os.path.join(d, 'v2.gds')
+	f = pycorearray.gdsfile(); f.create(fn2)
+	try:
+		f.root().add('y', np.arange(1, 6))
+	finally:
+		f.close()
+	cwd = os.getcwd()
+	os.chdir(d)
+	try:
+		f = pycorearray.gdsfile(); f.create('v.gds')
+		try:
+			r = f.root()
+			r.add('x', np.arange(1, 11))
+			r.addfolder('self1', type='virtual', gds_fn='v.gds')
+			r.addfolder('self2', type='virtual', gds_fn='./v.gds')
+			for nm in ('other', 'v1', 'v2', 'v3'):
+				r.addfolder(nm, type='virtual', gds_fn='v2.gds')
+		finally:
+			f.close()
+		f = pycorearray.gdsfile(); f.open('v.gds')
+		try:
+			r = f.root()
+			for nm in ('self1', 'self2'):
+				x = r.index(nm).description()
+				assert not x['good'] and 'links back' in x['message'], nm
+			assert r.index('other').description()['good']
+			assert list(r.index('other/y').read()) == [1, 2, 3, 4, 5]
+			assert list(r.index('x').read()) == list(range(1, 11))
+		finally:
+			f.close()
+		os.remove('v2.gds')
+		f = pycorearray.gdsfile(); f.open('v.gds', readonly=False)
+		try:
+			r = f.root()
+			r.delete('v1')
+			r.addfolder('v2', type='virtual', gds_fn='v3.gds', replace=True)
+			r.copyto('v3copy', r.index('v3'))
+		finally:
+			f.close()
+		f = pycorearray.gdsfile(); f.open('v.gds')
+		try:
+			assert f.root().ls() == ['x', 'self1', 'self2', 'other', 'v2', 'v3',
+				'v3copy']
+		finally:
+			f.close()
+	finally:
+		os.chdir(cwd)
+
+
+def _with_file_size_limit(size, fun):
+	# run fun() with writing to files limited to 'size' bytes, POSIX only
+	import resource, signal
+	old_sig = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+	old_lim = resource.getrlimit(resource.RLIMIT_FSIZE)
+	resource.setrlimit(resource.RLIMIT_FSIZE, (size, old_lim[1]))
+	try:
+		return fun()
+	finally:
+		resource.setrlimit(resource.RLIMIT_FSIZE, old_lim)
+		signal.signal(signal.SIGXFSZ, old_sig)
+
+
+def test_save_errors():
+	# Python was terminated if the data could not be saved when a file was
+	# closed or by getfile() (e.g., disk full); now there is an error
+	if os.name != 'posix':
+		return
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'full.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	n = f.root().add('x', storage='int32', compress='ZIP')
+	for i in range(10):
+		n.append(rng.integers(0, 2**31 - 1, 100000).astype(np.int32))
+	def close():
+		try:
+			f.close()
+			assert False, 'close() should fail'
+		except OSError:
+			pass
+	_with_file_size_limit(os.path.getsize(fn), close)
+	assert f.fileid == -1
+	f.close()
+	# getfile()
+	ext = os.path.join(d, 'raw.bin'); out = os.path.join(d, 'out.bin')
+	with open(ext, 'wb') as fh:
+		fh.write(os.urandom(3 << 20))
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		n = f.root().addfile('file', ext)
+		def getfile():
+			try:
+				n.getfile(out)
+				assert False, 'getfile() should fail'
+			except OSError:
+				pass
+		_with_file_size_limit((3 << 20) - 100, getfile)
 	finally:
 		f.close()
 

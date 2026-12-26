@@ -93,9 +93,17 @@ CdFileStream::CdFileStream(const char *const AFileName, TdOpenMode Mode):
 
 CdFileStream::~CdFileStream()
 {
+	// call Close() before to get the error
+	try { Close(); } catch (...) { }
+}
+
+void CdFileStream::Close()
+{
 	if (fHandle != NullSysHandle)
 	{
-		if (!SysCloseHandle(fHandle))
+		TSysHandle h = fHandle;
+		fHandle = NullSysHandle;
+		if (!SysCloseHandle(h))
 			RaiseLastOSError<ErrOSError>();
 	}
 }
@@ -201,12 +209,7 @@ CdTempStream::~CdTempStream()
 {
 	if (fHandle != NullSysHandle)
 	{
-		if (!SysCloseHandle(fHandle))
-		{
-			fHandle = NullSysHandle;
-			RaiseLastOSError<ErrOSError>();
-        }
-		fHandle = NullSysHandle;
+		try { Close(); } catch (...) { }
 		remove(fFileName.c_str());
 	}
 }
@@ -953,7 +956,8 @@ CdZEncoder::CdZEncoder(CdStream &Dest, TLevel Level, int windowBits,
 
 CdZEncoder::~CdZEncoder()
 {
-	Close();
+	// call Close() before to get the error
+	try { Close(); } catch (...) { }
 	deflateEnd(&fZStream);
 }
 
@@ -1572,7 +1576,8 @@ CdLZ4Encoder::CdLZ4Encoder(CdStream &Dest, CdRecodeStream::TLevel level,
 
 CdLZ4Encoder::~CdLZ4Encoder()
 {
-	Close();
+	// call Close() before to get the error
+	try { Close(); } catch (...) { }
 	if (fCompress)
 	{
 		delete[] fCompress;
@@ -1789,6 +1794,8 @@ static const C_UInt8 LZ4_MAGIC_HEADER[LZ4_MAGIC_HEADER_SIZE] =
 	{ 'L', 'Z', '4', '_', 'R', 'A', 0x10 };
 static const char *ERR_LZ4_COMPRESSING =
 	"Internal error in CdLZ4Encoder_RA::Compressing().";
+static const char *ERR_LZ4_RA_BLOCK =
+	"Invalid LZ4 block for random access";
 
 CdLZ4Encoder_RA::CdLZ4Encoder_RA(CdStream &Dest, TLevel Level, TBlockSize BK):
 	CdRA_Write(this, BK), CdBaseLZ4Stream(Dest), CdRecodeLevel(Level)
@@ -1995,7 +2002,11 @@ void CdLZ4Encoder_RA::CopyFrom(CdStream &Source, SIZE64 Pos, SIZE64 Count)
 	if (dynamic_cast<CdLZ4Decoder_RA*>(&Source))
 	{
 		CdLZ4Decoder_RA *Src = static_cast<CdLZ4Decoder_RA*>(&Source);
-		if ((Src->SizeType() == SizeType()) && (Src->fVersion == fVersion))
+		// clMin stores the data as they are, and the reader takes the level
+		// from the stream header, so such blocks cannot be mixed with others
+		const bool SameCoding = (Src->fLevel == clMin) == (fLevel == clMin);
+		if ((Src->SizeType() == SizeType()) && (Src->fVersion == fVersion) &&
+			SameCoding)
 		{
 			Src->SetPosition(Pos);
 			if (Count < 0)
@@ -2029,7 +2040,10 @@ void CdLZ4Encoder_RA::CopyFrom(CdStream &Source, SIZE64 Pos, SIZE64 Count)
 					{
 						fCurBlockLZ4Size = 0;
 						Compressing(LZ4RA_RAW_BUFFER_SIZE - fUnusedRawSize);
-						fHasInitWriteBlock = false;
+						// Compressing() does not finish the block if the raw
+						// buffer is empty, i.e., all data have been compressed
+						DoneWriteBlock();
+						fCurBlockLZ4Size = fBlockLZ4Size;
 					}
 					// determine start and size
 					SIZE64 Start = Src->fCB_ZStart;
@@ -2116,6 +2130,8 @@ ssize_t CdLZ4Decoder_RA::Read(void *Buffer, ssize_t Count)
 	            CntRaw = decBytes;
 	            pRaw = fRawBuffer[_IdxRaw];
 	        } else {
+				if (Len > LZ4RA_RAW_BUFFER_SIZE)
+					throw ELZ4Error(ERR_LZ4_RA_BLOCK);
 				fStream->ReadData(fRawBuffer[_IdxRaw], Len);
 				fStreamPos += sizeof(Len) + Len;
 	            CntRaw = Len;
@@ -2143,7 +2159,7 @@ ssize_t CdLZ4Decoder_RA::Read(void *Buffer, ssize_t Count)
 				else
 					break;
 			} else if (b > fCB_UZSize)
-				throw ELZ4Error("Invalid LZ4 block for random access");
+				throw ELZ4Error(ERR_LZ4_RA_BLOCK);
 		}
 	}
 
@@ -2312,7 +2328,8 @@ CdXZEncoder::CdXZEncoder(CdStream &Dest, int DictKB):
 
 CdXZEncoder::~CdXZEncoder()
 {
-	Close();
+	// call Close() before to get the error
+	try { Close(); } catch (...) { }
 	lzma_end(&fXZStream);
 }
 
@@ -2942,7 +2959,7 @@ CdBlockStream::CdBlockStream(CdBlockCollection &vCollection):
 
 CdBlockStream::~CdBlockStream()
 {
-	SyncSizeInfo();
+	try { SyncSizeInfo(); } catch (...) { }
 	xClearList(fList);
 	if (fCollection.fStream)
 		fCollection.fStream->Release();
@@ -3191,7 +3208,7 @@ CdBlockCollection::CdBlockCollection(const SIZE64 vCodeStart)
 
 CdBlockCollection::~CdBlockCollection()
 {
-	Clear();
+	try { Clear(); } catch (...) { }
 }
 
 void CdBlockCollection::_IncStreamSize(CdBlockStream &Block,
@@ -3568,6 +3585,9 @@ void CdBlockCollection::Clear()
 	static const char *ERR_INTERNAL =
 		"CdBlockStream::Release() should return 0 in CdBlockCollection::Clear().";
 #endif
+	// the first error, given after everything is released
+	string err_msg;
+
 	vector<CdBlockStream*>::iterator it;
 	for (it=fBlockList.begin(); it != fBlockList.end(); it++)
 	{
@@ -3576,7 +3596,7 @@ void CdBlockCollection::Clear()
 		{
 		#ifdef COREARRAY_CODE_DEBUG
 			if (p->Release() <= 0) continue;
-			if (p->Release() != 0) throw ErrStream(ERR_INTERNAL);
+			if ((p->Release() != 0) && err_msg.empty()) err_msg = ERR_INTERNAL;
 		#else
 			p->Release();
 		#endif
@@ -3586,8 +3606,16 @@ void CdBlockCollection::Clear()
 
 	if (fStream)
 	{
+		// the destructor of the file stream gives no error
+		try {
+			CdFileStream *f = dynamic_cast<CdFileStream*>(fStream);
+			if (f) f->Close();
+		} catch (exception &E) {
+			if (err_msg.empty()) err_msg = E.what();
+		}
 	#ifdef COREARRAY_CODE_DEBUG
-		if (fStream->Release() != 0) throw ErrStream(ERR_INTERNAL);
+		if ((fStream->Release() != 0) && err_msg.empty())
+			err_msg = ERR_INTERNAL;
 	#else
 		fStream->Release();
 	#endif
@@ -3595,6 +3623,8 @@ void CdBlockCollection::Clear()
 	}
 	xClearList(fUnuse);
 	fUnuse = NULL;
+
+	if (!err_msg.empty()) throw ErrStream(err_msg);
 }
 
 void CdBlockCollection::DeleteBlockStream(TdGDSBlockID id)
@@ -3626,6 +3656,12 @@ void CdBlockCollection::DeleteBlockStream(TdGDSBlockID id)
 			fUnuse = (*it)->fList;
 			(*it)->fList = NULL;
 		}
+		// in a damaged file, the stream may also belong to another node, which
+		// still uses it: it is an empty stream now
+		(*it)->fCurrent = NULL;
+		(*it)->fPosition = (*it)->fBlockCapacity = 0;
+		(*it)->fBlockSize = 0;
+		(*it)->fNeedSyncSize = false;
 		// remove
 		(*it)->Release();
 		fBlockList.erase(it);
