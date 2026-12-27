@@ -12,9 +12,17 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reading a variable-length string node at many positions that are close but
   not adjacent (e.g., `read()` of every third string) is faster: the offset
   index in the GDS file is read only when it can move the position forward.
+- The docstrings of `gdsfile.sync()`, `gdsnode.readmode()` and
+  `gdsnode.compression()` describe the new behavior below.
 
 ### Fixed
 
+- A compressed node still in writing mode could not be read if Python stopped
+  unexpectedly, even after `sync()`; now it has the data added before the last
+  call of `sync()`, and more data can still be appended to it.
+- `compression()` lost the data of a node still in writing mode or of a node
+  added by `addfile()`; it could also make a compressed node unreadable if the
+  compression method was invalid.
 - Reading a node of variable-length strings or integers ("vl_int" and
   "vl_uint") with damaged data could return wrong values without an error,
   also for its undamaged part; it now gives an error such as "Damaged strings

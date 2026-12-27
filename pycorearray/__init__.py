@@ -357,14 +357,14 @@ class gdsfile:
 
 		Write the data cached in memory to disk.
 
-		A compressed node still in writing mode (see gdsnode.readmode()) is an
-		exception: its compressed data are complete only after readmode() or
-		close() is called, and sync() does not complete them. If Python stops
-		unexpectedly before that, the data of this node cannot be read from
-		the file, while the other nodes can still be read. To keep the node
-		readable in such a case, call readmode() on it before sync(); no more
-		data can be appended to it afterwards, unless it is decompressed by
-		compression('').
+		A compressed node still in writing mode (see gdsnode.readmode()) is
+		also saved, and more data can be appended to it afterwards. If Python
+		stops unexpectedly later, the node has the data added before the last
+		call of sync(); if its values do not use whole bytes (e.g., 'bit2'),
+		the last few values, or the last row of a matrix, may be missing.
+		Calling sync() often, e.g., each time after appending a few values,
+		makes the compressed data larger, since the data cannot be compressed
+		together.
 
 		Returns
 		-------
@@ -1005,6 +1005,10 @@ class gdsnode:
 	def compression(self, compress=''):
 		"""Set the compression mode of a node
 
+		If a compressed node is still in writing mode, the writing is finished
+		first (see readmode()). The node is not changed if there is an error,
+		e.g., an invalid compression method.
+
 		Parameters
 		----------
 		compress : str
@@ -1045,9 +1049,9 @@ class gdsnode:
 		as in R), and readmode() should be called before reading it.
 
 		In writing mode, the compressed data in the file are complete only
-		after readmode() or gdsfile.close() is called, even if gdsfile.sync()
-		has been called. If Python stops unexpectedly before that, the data of
-		the node cannot be read from the file. Calling readmode() once all
+		after readmode() or gdsfile.close() is called. If Python stops
+		unexpectedly before that, only the data added before the last call of
+		gdsfile.sync() can be read from the file. Calling readmode() once all
 		data have been added avoids this.
 
 		Returns

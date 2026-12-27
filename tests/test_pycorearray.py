@@ -6,8 +6,9 @@ all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
 assigned or copied to themselves, UTF-16 strings, damaged variable-length
-data, virtual folders, errors in saving data, multi-dimensional arrays,
-sub-region writes, append,
+data, sync() of compressed nodes, compression() of nodes in writing mode,
+virtual folders, errors in saving data, multi-dimensional arrays, sub-region
+writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -917,6 +918,127 @@ def test_damaged_variable_length():
 				assert list(v) == list(x[69999:169999]), st
 		finally:
 			f.close()
+
+
+def test_sync_compressed_writing():
+	# a compressed node still in writing mode could not be read if Python
+	# stopped after sync() (gdsfmt 1.50.3)
+	import shutil
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'sync.gds'); fn2 = os.path.join(d, 'copy.gds')
+	def newval(st, n):
+		if st == 'bit2':
+			return rng.integers(0, 4, n).astype(np.uint8)
+		if st == 'string':
+			return [str(v) for v in rng.integers(1, 10**6, n)]
+		if st == 'sp.int32':
+			return rng.choice(np.r_[0, 0, 0, np.arange(1, 101)], n).astype(np.int32)
+		return rng.integers(1, 10**6, n).astype(np.int32)
+	sts = ('int32', 'bit2', 'string', 'sp.int32')
+	def check(fname, val, msg, closed=False):
+		f2 = pycorearray.gdsfile(); f2.open(fname)
+		try:
+			for st in sts:
+				v = val[st]
+				# without the values which do not fill a byte
+				if st == 'bit2' and not closed:
+					v = v[:len(v) // 4 * 4]
+				x = f2.root().index(st).read()
+				if hasattr(x, 'toarray'):
+					x = x.toarray().ravel()
+				assert list(x) == list(v), (msg, st)
+		finally:
+			f2.close()
+	for cp in ('ZIP', 'ZIP_RA:16K', 'LZ4', 'LZ4_RA:16K', 'LZMA', 'LZMA_RA:32K'):
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			nodes = {st: f.root().add(st, storage=st, compress=cp) for st in sts}
+			val = {st: [] for st in sts}
+			def append(n):
+				for st in sts:
+					v = newval(st, n)
+					nodes[st].append(v)
+					val[st].extend(list(v))
+			append(5003)
+			f.sync()
+			val1 = {st: list(v) for st, v in val.items()}
+			# a copy of the file is what is left if Python stops now
+			shutil.copyfile(fn, fn2); check(fn2, val1, cp + ' sync')
+			for i in range(2):
+				append(30001)
+				shutil.copyfile(fn, fn2); check(fn2, val1, cp + ' append')
+			f.sync()
+			shutil.copyfile(fn, fn2); check(fn2, val, cp + ' sync again')
+			append(100)
+		finally:
+			f.close()
+		check(fn, val, cp + ' closed', closed=True)
+
+
+def test_compression_keeps_data():
+	# compression() lost the data of a node in writing mode or of a node added
+	# by addfile(), or damaged it with an invalid method (gdsfmt 1.50.3)
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'cp.gds')
+	ext = os.path.join(d, 'raw.bin'); out = os.path.join(d, 'out.bin')
+	n0 = 20001
+	val = {
+		'int32': rng.integers(1, 10**6, n0).astype(np.int32),
+		'bit2': rng.integers(0, 4, n0).astype(np.uint8),
+		'string': [str(v) for v in rng.integers(1, 10**6, n0)],
+	}
+	raw = rng.integers(0, 256, n0).astype(np.uint8).tobytes()
+	with open(ext, 'wb') as fh:
+		fh.write(raw)
+	def getraw(n):
+		n.getfile(out)
+		with open(out, 'rb') as fh:
+			return fh.read()
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for cp in ('ZIP', 'ZIP_RA', 'LZ4', 'LZ4_RA', 'LZMA_RA'):
+			for st, v in val.items():
+				# still in writing mode
+				for cp2 in ('', 'ZIP_RA:16K'):
+					n = r.add('%s %s writing %s' % (cp, st, cp2), v, storage=st,
+						compress=cp, closezip=False)
+					n.compression(cp2)
+					assert list(n.read()) == list(v), (cp, st, cp2)
+				# an invalid method, and then the node is saved
+				for closezip in (True, False):
+					n = r.add('%s %s invalid %s' % (cp, st, closezip), v,
+						storage=st, compress=cp, closezip=closezip)
+					try:
+						n.compression('INVALID')
+						assert False, 'an invalid method should fail'
+					except (OSError, RuntimeError):
+						pass
+					n.putattr('attr', 1)
+			n = r.addfile('%s file' % cp, ext, compress='')
+			n.compression(cp)
+			assert getraw(n) == raw, cp
+			try:
+				n.compression('INVALID')
+				assert False, 'an invalid method should fail'
+			except (OSError, RuntimeError):
+				pass
+			n.compression('LZ4_RA:16K')
+			assert getraw(n) == raw, cp
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		for nm in f.root().ls():
+			n = f.root().index(nm)
+			if nm.endswith('file'):
+				assert getraw(n) == raw, nm
+			else:
+				assert list(n.read()) == list(val[nm.split(' ')[1]]), nm
+	finally:
+		f.close()
 
 
 def test_damaged_zip_message():
