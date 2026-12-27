@@ -8,8 +8,8 @@ damaged nodes in a file opened again, resizing variable-length nodes, nodes
 assigned or copied to themselves, UTF-16 strings, nodes of closed files or
 unloaded, damaged variable-length data, the dtype of 'vl_uint' nodes, sync()
 of compressed nodes, compression() of nodes in writing mode, virtual folders,
-errors in saving data, opening damaged files, multi-dimensional arrays,
-sub-region writes, append,
+errors in saving data, opening damaged files, cleanup_gds(sort=True),
+multi-dimensional arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -257,8 +257,9 @@ def test_digest_summarize_diagnosis():
 		assert abs(s['mean'] - 499.5) < 1e-9
 		diag = f.diagnosis()
 		assert diag['num_fragment'] >= 1 and diag['size'] > 0
+		assert diag['log'][0].startswith('INFO: Open a GDS file')
 		# no warning or error
-		assert diag['log'] == []
+		assert all(x.startswith('INFO: ') for x in diag['log'])
 	finally:
 		f.close()
 
@@ -1353,6 +1354,44 @@ def test_open_allow_error():
 		assert len(r.index('last').read()) == 5000
 	finally:
 		f.close()
+
+
+def test_cleanup_sort():
+	# cleanup_gds(sort=True), the default as in R, places the data blocks of
+	# the nodes with less data first
+	rng = np.random.default_rng(1)
+	fn = os.path.join(tempfile.mkdtemp(), 'clean.gds')
+	for sort in (True, False):
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			r = f.root()
+			a = r.add('a', storage='int32')
+			r.add('tmp', rng.integers(0, 9, 50000).astype(np.int32))
+			b = r.add('b', storage='string')
+			va, vb = [], []
+			# fragmented, since the data of 'a' and 'b' are added in turn
+			for i in range(20):
+				x = np.full(2000, 1000 + i, dtype=np.int32)
+				a.append(x); va.extend(x)
+				y = ['zz%04d' % (i*3 + k) for k in range(3)]
+				b.append(y); vb.extend(y)
+			r.delete('tmp')
+		finally:
+			f.close()
+		size = os.path.getsize(fn)
+		pycorearray.cleanup_gds(fn, verbose=False, sort=sort)
+		assert os.path.getsize(fn) < size
+		f = pycorearray.gdsfile(); f.open(fn)
+		try:
+			assert list(f.root().index('a').read()) == va
+			assert list(f.root().index('b').read()) == vb
+		finally:
+			f.close()
+		if sort:
+			with open(fn, 'rb') as fh:
+				dat = fh.read()
+			# the strings of 'b' are before the integers of 'a'
+			assert dat.find(b'zz0000') < dat.find(va[0].tobytes() * 4)
 
 
 def test_c_api_capsule():

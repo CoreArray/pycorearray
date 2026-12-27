@@ -12,8 +12,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   possible for data recovery, e.g., a file cut off at the end after a system
   crash. With `readonly=False`, the damaged block information is corrected in
   the file, so that new data can be written to it.
-- `gdsfile.diagnosis()` also returns 'log', the warnings and errors in the
-  event log of the file, e.g., the damage found by `open(allow_error=True)`.
+- `gdsfile.diagnosis()` also returns 'log', the event log of the file as in
+  R, e.g., the damage found by `open(allow_error=True)`.
+- `cleanup_gds()` has the argument `sort`, as `cleanup.gds()` in R, to
+  rearrange the data blocks: the header blocks of all nodes first, followed by
+  the data blocks grouped by node. It is True by default, as in R.
 
 ### Changed
 

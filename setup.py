@@ -194,6 +194,8 @@ ext = Extension(
 	define_macros = define_cloud + [
 		('USING_PYTHON', None),
 		('_FILE_OFFSET_BITS', 64),
+		# the INFO records in the event log of a file, as in R
+		('COREARRAY_CODE_USING_LOG', None),
 		# XZ/LZMA via the system liblzma (external-lib mode); LZ4 bundled in src/LZ4
 		('COREARRAY_USE_LZMA_EXT', None),
 		('NPY_NO_DEPRECATED_API', 'NPY_1_7_API_VERSION'),

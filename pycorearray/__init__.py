@@ -39,7 +39,7 @@ __version__ = '0.2.3'
 
 # ===========================================================================
 
-def cleanup_gds(filename, verbose=True):
+def cleanup_gds(filename, verbose=True, sort=True):
 	"""Clean up fragments
 
 	Clean up the fragments of a CoreArray Genomic Data Structure (GDS) file.
@@ -50,12 +50,18 @@ def cleanup_gds(filename, verbose=True):
 			the file name of an existing GDS file
 	verbose : bool
 		if True, show information
+	sort : bool
+		if True, rearrange the data blocks: the header blocks of all nodes
+		are placed first, in depth-first order with the folders first,
+		followed by the data blocks grouped by node, the nodes with less data
+		first. The structure of the file is then at its beginning, which is
+		fast to navigate, and the data of each node are kept together.
 
 	Returns
 	-------
 	None
 	"""
-	cc.tidy_up(filename, verbose)
+	cc.tidy_up(filename, verbose, sort)
 
 
 def get_include():
@@ -508,9 +514,8 @@ class gdsfile:
 		Returns
 		-------
 		dict : {num_fragment, size, log} - the number of data fragments, the
-		total file size in bytes, and the warnings and errors in the event log
-		of the file as a list of str, e.g., the damage found by
-		open(allow_error=True)
+		total file size in bytes, and the event log of the file as a list of
+		str, e.g., the damage found by open(allow_error=True)
 		"""
 		return cc.diagnosis_gds(self.fileid)
 

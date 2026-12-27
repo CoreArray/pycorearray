@@ -424,8 +424,8 @@ PY_EXPORT PyObject* gdsFileSize(PyObject *self, PyObject *args)
 PY_EXPORT PyObject* gdsTidyUp(PyObject *self, PyObject *args)
 {
 	const char *fn;
-	int verbose;
-	if (!PyArg_ParseTuple(args, "s" BSTR, &fn, &verbose))
+	int verbose, sort;
+	if (!PyArg_ParseTuple(args, "s" BSTR BSTR, &fn, &verbose, &sort))
 		return NULL;
 
 	COREARRAY_TRY
@@ -440,7 +440,7 @@ PY_EXPORT PyObject* gdsTidyUp(PyObject *self, PyObject *args)
 			printf("    save to '%s.tmp'\n", fn);
 			fflush(stdout);
 		}
-		file.TidyUp(false);
+		file.TidyUp(false, sort != 0);
 		if (verbose)
 		{
 			C_Int64 new_s = file.GetFileSize();
@@ -1748,7 +1748,7 @@ PY_EXPORT PyObject* gdsDiagnosis(PyObject *self, PyObject *args)
 		nfrag = file->GetNumOfFragment();
 		sz = file->GetFileSize();
 		// the event log, e.g., the damage found by open(allow_error=True);
-		// without COREARRAY_CODE_USING_LOG, only warnings and errors
+		// COREARRAY_CODE_USING_LOG in setup.py adds the INFO records, as in R
 		vector<CdLogRecord::TdItem> &L = file->Log().List();
 		for (size_t i=0; i < L.size(); i++)
 			log.push_back(string(L[i].TypeStr()) + ": " + RawText(L[i].Msg));
