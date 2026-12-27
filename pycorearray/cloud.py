@@ -95,7 +95,7 @@ def _is_url(filename):
 	return re.match(r'^[A-Za-z][A-Za-z0-9+.-]*://', filename) is not None
 
 
-def _open_into(f, url):
+def _open_into(f, url, allow_error=False):
 	"""Open 'url' into the gdsfile object 'f'"""
 	scheme = _scheme(url)
 	if scheme not in _SCHEMES:
@@ -110,34 +110,38 @@ def _open_into(f, url):
 	if scheme in ('http', 'https'):
 		cred = _get_http_credentials(url)
 		auth = 'Bearer ' + cred['bearer_token'] if cred['bearer_token'] else ''
-		fid = cc.cloud_open_http(url, auth, cache_mb)
+		fid = cc.cloud_open_http(url, auth, cache_mb, allow_error)
 	elif scheme == 's3':
 		c = _get_s3_credentials(url)
 		ps = {True: 1, False: 0}.get(c['path_style'], -1)
 		fid = cc.cloud_open_s3(url, c['access_key'], c['secret_key'],
-			c['region'], c['session_token'], c['endpoint'], ps, cache_mb)
+			c['region'], c['session_token'], c['endpoint'], ps, cache_mb,
+			allow_error)
 	elif scheme == 'gs':
 		c = _get_gcs_credentials(url)
-		fid = cc.cloud_open_gcs(url, c['access_token'], cache_mb)
+		fid = cc.cloud_open_gcs(url, c['access_token'], cache_mb, allow_error)
 	else:
 		c = _get_azure_credentials(url)
 		fid = cc.cloud_open_azure(url, c['account_name'], c['account_key'],
 			c['sas_token'], c['access_token'], c['endpoint_suffix'],
-			c['endpoint'], cache_mb)
+			c['endpoint'], cache_mb, allow_error)
 	f.fileid = fid
 	f.filename = url
 	return f
 
 
-def open(url):
+def open(url, allow_error=False):
 	"""Open a GDS file on cloud storage
 
-	The same as `gdsfile().open(url)`; the file is read-only.
+	The same as `gdsfile().open(url, allow_error=allow_error)`; the file is
+	read-only.
 
 	Parameters
 	----------
 	url : str
 		a URL starting with 'http://', 'https://', 's3://', 'gs://' or 'az://'
+	allow_error : bool
+		if True, for data recovery from a damaged GDS file
 
 	Returns
 	-------
@@ -154,7 +158,7 @@ def open(url):
 	if not isinstance(url, str):
 		raise TypeError("'url' should be a string.")
 	from pycorearray import gdsfile
-	return _open_into(gdsfile(), url)
+	return _open_into(gdsfile(), url, allow_error)
 
 
 # ===========================================================================

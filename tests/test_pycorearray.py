@@ -8,7 +8,8 @@ damaged nodes in a file opened again, resizing variable-length nodes, nodes
 assigned or copied to themselves, UTF-16 strings, nodes of closed files or
 unloaded, damaged variable-length data, the dtype of 'vl_uint' nodes, sync()
 of compressed nodes, compression() of nodes in writing mode, virtual folders,
-errors in saving data, multi-dimensional arrays, sub-region writes, append,
+errors in saving data, opening damaged files, multi-dimensional arrays,
+sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -1256,6 +1257,70 @@ def test_save_errors():
 			except OSError:
 				pass
 		_with_file_size_limit((3 << 20) - 100, getfile)
+	finally:
+		f.close()
+
+
+def test_open_allow_error():
+	# open(allow_error=True) opens a file cut off at the end, or with zeros at
+	# the end, e.g., after a system crash
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'a.gds'); fn2 = os.path.join(d, 'b.gds')
+	val = np.arange(1, 3001, dtype=np.int32)
+	st = ['v%d' % i for i in range(1, 70001)]
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		r.add('int', val, compress='ZIP_RA', closezip=True)
+		r.add('str', st)
+		# 'last' is at the end of the file, so only its data are lost
+		r.add('last', rng.uniform(size=5000))
+	finally:
+		f.close()
+	with open(fn, 'rb') as fh:
+		dat = fh.read()
+	for n in (3, 9, 15, 40, 3000, 30000):
+		with open(fn2, 'wb') as fh:
+			fh.write(dat[:-n])
+		# add a new node and change an old one
+		f = pycorearray.gdsfile(); f.open(fn2, readonly=False, allow_error=True)
+		try:
+			f.root().add('new', np.arange(1, 11, dtype=np.int32))
+			f.root().index('int').putattr('attr', 'y' * 500)
+		finally:
+			f.close()
+		# the file can be opened without allow_error
+		f = pycorearray.gdsfile(); f.open(fn2, readonly=False)
+		try:
+			f.root().index('new').append(np.arange(11, 20001, dtype=np.int32))
+		finally:
+			f.close()
+		f = pycorearray.gdsfile(); f.open(fn2)
+		try:
+			r = f.root()
+			assert r.ls() == ['int', 'str', 'last', 'new'], n
+			assert np.array_equal(r.index('int').read(), val), n
+			assert r.index('int').getattr()['attr'] == 'y' * 500, n
+			assert list(r.index('str').read()) == st, n
+			assert np.array_equal(r.index('new').read(),
+				np.arange(1, 20001, dtype=np.int32)), n
+			try:
+				r.index('last').read()
+				assert False, 'the lost data should not be read'
+			except (OSError, RuntimeError):
+				pass
+		finally:
+			f.close()
+	# zeros at the end
+	with open(fn2, 'wb') as fh:
+		fh.write(dat + bytes(5000))
+	f = pycorearray.gdsfile(); f.open(fn2, allow_error=True)
+	try:
+		r = f.root()
+		assert np.array_equal(r.index('int').read(), val)
+		assert list(r.index('str').read()) == st
+		assert len(r.index('last').read()) == 5000
 	finally:
 		f.close()
 

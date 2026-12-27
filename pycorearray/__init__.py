@@ -269,7 +269,7 @@ class gdsfile:
 		self.filename = os.path.abspath(filename)
 
 
-	def open(self, filename, readonly=True, allow_dup=False):
+	def open(self, filename, readonly=True, allow_dup=False, allow_error=False):
 		"""Open an GDS file
 
 		Open an existing file of CoreArray Genomic Data Structure (GDS) for reading or writing.
@@ -278,6 +278,11 @@ class gdsfile:
 		collected, even if nodes obtained from it are still in use, and these
 		nodes become invalid. Keep this object while using its nodes, or close
 		the file by close().
+
+		allow_error=True opens a damaged file as far as possible, e.g., a file
+		cut off at the end after a system crash. With readonly=False, the
+		damaged block information is corrected in the file, so that new data
+		can be written to it. Make a copy of the file before that.
 
 		Parameters
 		----------
@@ -289,6 +294,8 @@ class gdsfile:
 			if True, the file is opened read-only; otherwise, it is allowed to write data to the file
 		allow_dup : bool
 			if True, it is allowed to open a GDS file with read-only mode when it has been opened in the same session
+		allow_error : bool
+			if True, for data recovery from a damaged GDS file
 
 		Returns
 		-------
@@ -317,9 +324,9 @@ class gdsfile:
 			if not readonly:
 				raise ValueError('A GDS file on cloud storage can only be '
 					'opened read-only.')
-			cloud._open_into(self, filename)
+			cloud._open_into(self, filename, allow_error)
 			return
-		self.fileid = cc.open_gds(filename, readonly, allow_dup)
+		self.fileid = cc.open_gds(filename, readonly, allow_dup, allow_error)
 		self.filename = os.path.abspath(filename)
 
 
@@ -361,7 +368,9 @@ class gdsfile:
 		also saved, and more data can be appended to it afterwards. If Python
 		stops unexpectedly later, the node has the data added before the last
 		call of sync(); if its values do not use whole bytes (e.g., 'bit2'),
-		the last few values, or the last row of a matrix, may be missing.
+		the last few values, or the last row of a matrix, may be missing. The
+		file may have to be opened by open(..., allow_error=True) in such a
+		case.
 		Calling sync() often, e.g., each time after appending a few values,
 		makes the compressed data larger, since the data cannot be compressed
 		together.

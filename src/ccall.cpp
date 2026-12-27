@@ -201,6 +201,10 @@ using namespace pycorearray;
 extern "C"
 {
 
+// in PyCoreArray.cpp
+extern PdGDSFile GDS_File_Open_Ex(const char *FileName, C_BOOL ReadOnly,
+	C_BOOL ForkSupport, C_BOOL AllowError);
+
 // error messages
 static const char *ERR_NOT_FOLDER =
 	"The GDS node is not a folder!";
@@ -343,8 +347,9 @@ PY_EXPORT PyObject* gdsCreateGDS(PyObject *self, PyObject *args)
 PY_EXPORT PyObject* gdsOpenGDS(PyObject *self, PyObject *args)
 {
 	const char *fn;
-	int readonly, allow_dup;
-	if (!PyArg_ParseTuple(args, "s" BSTR BSTR, &fn, &readonly, &allow_dup))
+	int readonly, allow_dup, allow_error;
+	if (!PyArg_ParseTuple(args, "s" BSTR BSTR BSTR, &fn, &readonly, &allow_dup,
+			&allow_error))
 		return NULL;
 
 	int file_id = -1;
@@ -365,7 +370,7 @@ PY_EXPORT PyObject* gdsOpenGDS(PyObject *self, PyObject *args)
 			}
 		}
 
-		CdGDSFile *file = GDS_File_Open(fn, readonly, true);
+		CdGDSFile *file = GDS_File_Open_Ex(fn, readonly, true, allow_error);
 		file_id = GetFileIndex(file);
 	COREARRAY_CATCH
 

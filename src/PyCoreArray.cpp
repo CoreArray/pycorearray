@@ -380,8 +380,10 @@ COREARRAY_DLL_EXPORT PdGDSFile GDS_File_Create(const char *FileName)
 }
 
 
-COREARRAY_DLL_EXPORT PdGDSFile GDS_File_Open(const char *FileName,
-	C_BOOL ReadOnly, C_BOOL ForkSupport)
+/// open an existing GDS file; 'AllowError' opens a damaged file as far as
+/// possible, for data recovery
+COREARRAY_DLL_LOCAL PdGDSFile GDS_File_Open_Ex(const char *FileName,
+	C_BOOL ReadOnly, C_BOOL ForkSupport, C_BOOL AllowError)
 {
 	int gds_idx = GetEmptyFileIndex();
 	PdGDSFile file = NULL;
@@ -389,9 +391,9 @@ COREARRAY_DLL_EXPORT PdGDSFile GDS_File_Open(const char *FileName,
 	try {
 		file = new CdGDSFile;
 		if (!ForkSupport)
-			file->LoadFile(FileName, ReadOnly);
+			file->LoadFile(FileName, ReadOnly, AllowError);
 		else
-			file->LoadFileFork(FileName, ReadOnly);
+			file->LoadFileFork(FileName, ReadOnly, AllowError);
 
 		PKG_GDS_Files[gds_idx] = file;
 	}
@@ -430,6 +432,13 @@ COREARRAY_DLL_EXPORT PdGDSFile GDS_File_Open(const char *FileName,
 		throw;
 	}
 	return file;
+}
+
+
+COREARRAY_DLL_EXPORT PdGDSFile GDS_File_Open(const char *FileName,
+	C_BOOL ReadOnly, C_BOOL ForkSupport)
+{
+	return GDS_File_Open_Ex(FileName, ReadOnly, ForkSupport, false);
 }
 
 

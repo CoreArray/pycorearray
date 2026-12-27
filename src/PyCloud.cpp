@@ -151,9 +151,10 @@ static void cloud_cb_close(void *user_data)
 /// the common part of every open: wrap the provider in the generic
 /// backend, create the cached stream, pre-check access (for a detailed
 /// error message) and open the GDS file; takes ownership of
-/// 'provider_data', and returns the index of the GDS file
+/// 'provider_data', and returns the index of the GDS file; 'allow_error'
+/// opens a damaged file as far as possible
 static int open_cloud_gds(const char *url, const CurlProvider *provider,
-	void *provider_data, double cache_mb)
+	void *provider_data, double cache_mb, int allow_error)
 {
 	CurlBackendData *bd = curl_backend_create(provider, provider_data);
 	if (!bd)
@@ -182,7 +183,7 @@ static int open_cloud_gds(const char *url, const CurlProvider *provider,
 	g_stream_failed = false;
 	try {
 		file = GDS_File_Open_Callback(cs, cloud_cb_read, NULL, cloud_cb_seek,
-			cloud_cb_getsize, NULL, cloud_cb_close, true, false);
+			cloud_cb_getsize, NULL, cloud_cb_close, true, allow_error);
 	}
 	catch (ErrGDSFmt &E) {
 		if (g_stream_failed) throw ErrGDSCloud(E.what());
@@ -246,7 +247,9 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenHTTP(PyObject *self, PyObject *args)
 {
 	const char *url, *auth;
 	double cache_mb;
-	if (!PyArg_ParseTuple(args, "ssd", &url, &auth, &cache_mb))
+	int allow_error;
+	if (!PyArg_ParseTuple(args, "ssd" BSTR, &url, &auth, &cache_mb,
+			&allow_error))
 		return NULL;
 
 	int file_id = -1;
@@ -257,7 +260,7 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenHTTP(PyObject *self, PyObject *args)
 		void *pd = http_provider_create(url, auth, err, sizeof(err));
 		if (!pd)
 			throw ErrGDSCloud("Invalid HTTP URL '%s': %s", url, err);
-		file_id = open_cloud_gds(url, &http_provider, pd, cache_mb);
+		file_id = open_cloud_gds(url, &http_provider, pd, cache_mb, allow_error);
 	COREARRAY_CATCH
 	return PyInt_FromLong(file_id);
 }
@@ -268,10 +271,11 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenS3(PyObject *self, PyObject *args)
 {
 	const char *url, *access_key, *secret_key, *region, *session_token;
 	const char *endpoint;
-	int path_style;
+	int path_style, allow_error;
 	double cache_mb;
-	if (!PyArg_ParseTuple(args, "ssssssid", &url, &access_key, &secret_key,
-			&region, &session_token, &endpoint, &path_style, &cache_mb))
+	if (!PyArg_ParseTuple(args, "ssssssid" BSTR, &url, &access_key,
+			&secret_key, &region, &session_token, &endpoint, &path_style,
+			&cache_mb, &allow_error))
 		return NULL;
 
 	int file_id = -1;
@@ -283,7 +287,7 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenS3(PyObject *self, PyObject *args)
 			session_token, endpoint, path_style, err, sizeof(err));
 		if (!pd)
 			throw ErrGDSCloud("Invalid S3 URL '%s': %s", url, err);
-		file_id = open_cloud_gds(url, &s3_provider, pd, cache_mb);
+		file_id = open_cloud_gds(url, &s3_provider, pd, cache_mb, allow_error);
 	COREARRAY_CATCH
 	return PyInt_FromLong(file_id);
 }
@@ -294,7 +298,9 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenGCS(PyObject *self, PyObject *args)
 {
 	const char *url, *access_token;
 	double cache_mb;
-	if (!PyArg_ParseTuple(args, "ssd", &url, &access_token, &cache_mb))
+	int allow_error;
+	if (!PyArg_ParseTuple(args, "ssd" BSTR, &url, &access_token, &cache_mb,
+			&allow_error))
 		return NULL;
 
 	int file_id = -1;
@@ -305,7 +311,7 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenGCS(PyObject *self, PyObject *args)
 		void *pd = gcs_provider_create(url, access_token, err, sizeof(err));
 		if (!pd)
 			throw ErrGDSCloud("Invalid GCS URL '%s': %s", url, err);
-		file_id = open_cloud_gds(url, &gcs_provider, pd, cache_mb);
+		file_id = open_cloud_gds(url, &gcs_provider, pd, cache_mb, allow_error);
 	COREARRAY_CATCH
 	return PyInt_FromLong(file_id);
 }
@@ -317,8 +323,10 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenAzure(PyObject *self, PyObject *args)
 	const char *url, *account_name, *account_key, *sas_token, *access_token;
 	const char *endpoint_suffix, *endpoint;
 	double cache_mb;
-	if (!PyArg_ParseTuple(args, "sssssssd", &url, &account_name, &account_key,
-			&sas_token, &access_token, &endpoint_suffix, &endpoint, &cache_mb))
+	int allow_error;
+	if (!PyArg_ParseTuple(args, "sssssssd" BSTR, &url, &account_name,
+			&account_key, &sas_token, &access_token, &endpoint_suffix,
+			&endpoint, &cache_mb, &allow_error))
 		return NULL;
 
 	int file_id = -1;
@@ -331,7 +339,8 @@ COREARRAY_DLL_LOCAL PyObject* cloudOpenAzure(PyObject *self, PyObject *args)
 			err, sizeof(err));
 		if (!pd)
 			throw ErrGDSCloud("Cannot open '%s': %s", url, err);
-		file_id = open_cloud_gds(url, &azure_provider, pd, cache_mb);
+		file_id = open_cloud_gds(url, &azure_provider, pd, cache_mb,
+			allow_error);
 	COREARRAY_CATCH
 	return PyInt_FromLong(file_id);
 }

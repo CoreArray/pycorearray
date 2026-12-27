@@ -491,7 +491,7 @@ def server():
 		for nm in ('sample.id', 'position', 'geno', 'text') }
 	f.close()
 	p, url = start_server(d)
-	yield { 'url': url, 'ref': ref, 'size': os.path.getsize(fn) }
+	yield { 'url': url, 'ref': ref, 'size': os.path.getsize(fn), 'dir': d }
 	p.kill()
 	p.wait()
 
@@ -522,6 +522,47 @@ def test_range_reads(server):
 	f = cloud.open(u)
 	read_all(f, server['ref'], ['text'])
 	f.close()
+
+
+def test_allow_error(server):
+	# a file cut off at the end can only be opened with allow_error=True, and
+	# then the same data are read as from a local copy
+	fn = os.path.join(server['dir'], 'cut.gds')
+	with open(os.path.join(server['dir'], 'test.gds'), 'rb') as fh:
+		dat = fh.read()
+	with open(fn, 'wb') as fh:
+		fh.write(dat[:-40])
+	def read(f):
+		out = {}
+		for nm in ('sample.id', 'position', 'geno', 'text'):
+			try:
+				out[nm] = f.root().index(nm).read()
+			except (OSError, RuntimeError):
+				out[nm] = None
+		return out
+	f = pycorearray.gdsfile(); f.open(fn, allow_error=True)
+	try:
+		ref = read(f)
+	finally:
+		f.close()
+	# the data at the end are lost, the others can be read
+	assert any(v is None for v in ref.values())
+	assert np.array_equal(ref['sample.id'], server['ref']['sample.id'])
+	u = server['url'] + '/data/cut.gds'
+	with pytest.raises(Exception, match='end of file'):
+		cloud.open(u)
+	def check(f):
+		try:
+			v = read(f)
+		finally:
+			f.close()
+		for nm in ref:
+			assert (v[nm] is None) == (ref[nm] is None), nm
+			if v[nm] is not None:
+				assert np.array_equal(v[nm], ref[nm]), nm
+	check(cloud.open(u, allow_error=True))
+	f = pycorearray.gdsfile(); f.open(u, allow_error=True)
+	check(f)
 
 
 def test_server_ignoring_range_is_rejected(server):

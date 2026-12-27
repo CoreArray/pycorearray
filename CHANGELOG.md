@@ -5,6 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `gdsfile.open()` and `cloud.open()` have the argument `allow_error`, as
+  `allow.error` of `openfn.gds()` in R, to open a damaged GDS file as far as
+  possible for data recovery, e.g., a file cut off at the end after a system
+  crash. With `readonly=False`, the damaged block information is corrected in
+  the file, so that new data can be written to it.
+
 ### Changed
 
 - The bundled CoreArray library is updated to the version in the R package
