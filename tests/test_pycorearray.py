@@ -6,9 +6,9 @@ all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
 assigned or copied to themselves, UTF-16 strings, nodes of closed files or
-unloaded, damaged variable-length data, sync() of compressed nodes,
-compression() of nodes in writing mode, virtual folders, errors in saving
-data, multi-dimensional arrays, sub-region writes, append,
+unloaded, damaged variable-length data, the dtype of 'vl_uint' nodes, sync()
+of compressed nodes, compression() of nodes in writing mode, virtual folders,
+errors in saving data, multi-dimensional arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -1171,8 +1171,39 @@ def test_readex_vl_9byte():
 		sel = np.zeros(21000, dtype=bool); sel[1::3] = True
 		for st, v in x.items():
 			n = f.root().add(st, v, storage=st)
-			# a 'vl_uint' node is read as int64
-			assert np.array_equal(n.readex([sel]).view(v.dtype), v[sel]), st
+			assert np.array_equal(n.readex([sel]), v[sel]), st
+	finally:
+		f.close()
+
+
+def test_vl_uint_dtype():
+	# a 'vl_uint' node was read as int64, so values of at least 2^63 were
+	# negative
+	fn = os.path.join(tempfile.mkdtemp(), 'vlu.gds')
+	v = np.array([0, 1, 2**53 + 1, 2**63, 2**64 - 1], dtype=np.uint64)
+	w = np.array([-2**63, -1, 0, 2**63 - 1], dtype=np.int64)
+	sel = np.array([False, True, False, True, True])
+	def check(r):
+		for nm in ('x', 'copy'):
+			n = r.index(nm)
+			for got in (n.read(), n.readex([sel]), n.read(start=[3], count=[2])):
+				assert got.dtype == np.uint64, (nm, got.dtype)
+			assert np.array_equal(n.read(), v), nm
+			assert np.array_equal(n.readex([sel]), v[sel]), nm
+			assert n.description()['type'] == 'Integer'
+		n = r.index('y')
+		assert n.read().dtype == np.int64 and np.array_equal(n.read(), w)
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		r.copyto('copy', r.add('x', v, storage='vl_uint'))
+		r.add('y', w, storage='vl_int')
+		check(r)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		check(f.root())
 	finally:
 		f.close()
 

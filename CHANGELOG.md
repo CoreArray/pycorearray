@@ -65,6 +65,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `description()` gives the reason.
 - A virtual folder could not be deleted, replaced or copied if its linked file
   did not exist.
+- `read()` and `readex()` gave int64 instead of uint64 for a "vl_uint" node,
+  so values of at least 2^63 were negative.
 
 ## [0.2.3] - 2026-12-24
 
