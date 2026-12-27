@@ -8,7 +8,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The bundled CoreArray library is updated to the version in the R package
-  gdsfmt v1.50.3, which fixes the bugs below.
+  gdsfmt v1.50.3, which fixes the bugs below, except the first two, which are
+  fixed in pycorearray.
+- `gdsnode.unload()` makes the node object invalid, as `delete()` does; get
+  the node again by `index()`.
 - Reading a variable-length string node at many positions that are close but
   not adjacent (e.g., `read()` of every third string) is faster: the offset
   index in the GDS file is read only when it can move the position forward.
@@ -17,6 +20,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A node object of a closed file could be taken for a node of a file opened
+  later, and then read or change that file, since the new file often gets the
+  memory address of the closed one. It now gives the error "Invalid GDS node
+  object (it was closed, deleted or unloaded)."
+- Using a node after `unload()`, through another object of the same node,
+  crashed Python.
 - A compressed node still in writing mode could not be read if Python stopped
   unexpectedly, even after `sync()`; now it has the data added before the last
   call of `sync()`, and more data can still be appended to it.

@@ -5,10 +5,10 @@ Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
-assigned or copied to themselves, UTF-16 strings, damaged variable-length
-data, sync() of compressed nodes, compression() of nodes in writing mode,
-virtual folders, errors in saving data, multi-dimensional arrays, sub-region
-writes, append,
+assigned or copied to themselves, UTF-16 strings, nodes of closed files or
+unloaded, damaged variable-length data, sync() of compressed nodes,
+compression() of nodes in writing mode, virtual folders, errors in saving
+data, multi-dimensional arrays, sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -854,6 +854,44 @@ def test_utf16_strings():
 	try:
 		n = f.root().index('sample.id')
 		assert list(n.read(cvt='utf16')) == list(n.read())
+	finally:
+		f.close()
+
+
+def test_stale_node_objects():
+	# a node of a closed file could be taken for a node of a file opened later,
+	# and using a node after unload() crashed Python
+	d = tempfile.mkdtemp()
+	def check_invalid(fun):
+		try:
+			fun()
+			assert False, 'the node object should be invalid'
+		except RuntimeError as e:
+			assert 'Invalid GDS node object' in str(e)
+	# a new file often gets the memory address of the closed one
+	for i in range(5):
+		f = pycorearray.gdsfile(); f.create(os.path.join(d, 'a.gds'))
+		r = f.root(); n = r.add('x', np.arange(5))
+		f.close()
+		f2 = pycorearray.gdsfile(); f2.create(os.path.join(d, 'b.gds'))
+		try:
+			n2 = f2.root().add('x', np.arange(10))
+			check_invalid(r.ls)
+			check_invalid(n.read)
+			check_invalid(lambda: r.add('y', np.arange(3)))
+			assert f2.root().ls() == ['x']
+			assert list(n2.read()) == list(range(10))
+		finally:
+			f2.close()
+	f = pycorearray.gdsfile(); f.create(os.path.join(d, 'c.gds'))
+	try:
+		n = f.root().add('x', np.arange(5))
+		m = f.root().index('x')
+		n.unload()
+		for i in range(50):
+			f.root().add('y%d' % i, np.arange(3))
+		check_invalid(m.read)
+		assert list(f.root().index('x').read()) == list(range(5))
 	finally:
 		f.close()
 

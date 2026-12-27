@@ -73,6 +73,14 @@ namespace pycorearray
 	/// mapping from GDS objects to indices
 	COREARRAY_DLL_LOCAL map<PdGDSObj, int> PKG_GDSObj_Map;
 
+	/// the serial numbers of the objects in 'PKG_GDSObj_List', which identify
+	/// the nodes in Python: an object created later can get the index and the
+	/// address of an object closed, deleted or unloaded, and only the serial
+	/// number tells which of them a Python object was made for
+	COREARRAY_DLL_LOCAL vector<C_Int64> PKG_GDSObj_Serial;
+	/// the last serial number given to an object
+	COREARRAY_DLL_LOCAL C_Int64 PKG_GDSObj_LastSerial = 0;
+
 
 	/// initialization and finalization
 	class COREARRAY_DLL_LOCAL CInitObject
@@ -83,6 +91,7 @@ namespace pycorearray
 		{
 			memset(PKG_GDS_Files, 0, sizeof(PKG_GDS_Files));
 			PKG_GDSObj_List.reserve(1024);
+			PKG_GDSObj_Serial.reserve(1024);
 		}
 
 		/// finalization
@@ -90,6 +99,7 @@ namespace pycorearray
 		{
 			PKG_GDSObj_List.clear();
 			PKG_GDSObj_Map.clear();
+			PKG_GDSObj_Serial.clear();
 
 			for (int i=0; i < PKG_MAX_NUM_GDS_FILES; i++)
 			{

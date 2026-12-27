@@ -34,6 +34,8 @@ namespace pycorearray
 	extern PdGDSFile PKG_GDS_Files[];
 	extern vector<PdGDSObj> PKG_GDSObj_List;
 	extern map<PdGDSObj, int> PKG_GDSObj_Map;
+	extern vector<C_Int64> PKG_GDSObj_Serial;
+	extern C_Int64 PKG_GDSObj_LastSerial;
 	extern int GetFileIndex(PdGDSFile file, bool throw_error=true);
 
 
@@ -239,6 +241,8 @@ static string fmt_size(double b)
 
 
 /// convert "(CdGDSObj*)  -->  PyObject*"
+/** outidx is the index in PKG_GDSObj_List, and outptr is the serial number of
+ *  the object (not its address), which identifies the object in Python **/
 static void set_obj(CdGDSObj *Obj, int &outidx, Py_ssize_t &outptr)
 {
 	static const char *ERR_OBJLIST = "Internal error in GDS node list.";
@@ -262,14 +266,16 @@ static void set_obj(CdGDSObj *Obj, int &outidx, Py_ssize_t &outptr)
 		{
 			outidx = it - PKG_GDSObj_List.begin();
 			*it = Obj;
+			PKG_GDSObj_Serial[outidx] = ++PKG_GDSObj_LastSerial;
 		} else {
 			outidx = PKG_GDSObj_List.size();
 			PKG_GDSObj_List.push_back(Obj);
+			PKG_GDSObj_Serial.push_back(++PKG_GDSObj_LastSerial);
 		}
 		PKG_GDSObj_Map[Obj] = outidx;
 	}
 
-	outptr = (Py_ssize_t)Obj;
+	outptr = (Py_ssize_t)PKG_GDSObj_Serial[outidx];
 }
 
 static CdGDSObj* get_obj(int idx, Py_ssize_t ptr_int)
@@ -277,15 +283,17 @@ static CdGDSObj* get_obj(int idx, Py_ssize_t ptr_int)
 	static const char *ERR_GDS_OBJ  =
 		"Invalid GDS node object!";
 	static const char *ERR_GDS_OBJ2 =
-		"Invalid GDS node object (it was closed or deleted).";
+		"Invalid GDS node object (it was closed, deleted or unloaded).";
 
-	CdGDSObj *ptr = (CdGDSObj *)ptr_int;
 	// check
 	if ((idx < 0) || (idx >= (int)PKG_GDSObj_List.size()))
 		throw ErrGDSFmt(ERR_GDS_OBJ);
-	if (ptr == NULL)
+	if (ptr_int <= 0)
 		throw ErrGDSFmt(ERR_GDS_OBJ);
-	if (PKG_GDSObj_List[idx] != ptr)
+	// ptr_int is the serial number, since an object of a file opened later
+	// can have the index and the address of a closed or deleted object
+	CdGDSObj *ptr = PKG_GDSObj_List[idx];
+	if ((ptr == NULL) || (PKG_GDSObj_Serial[idx] != (C_Int64)ptr_int))
 		throw ErrGDSFmt(ERR_GDS_OBJ2);
 
 	return ptr;
@@ -1651,7 +1659,16 @@ PY_EXPORT PyObject* gdsnUnload(PyObject *self, PyObject *args)
 	COREARRAY_TRY
 		CdGDSObj *Obj = get_obj(nidx, ptr);
 		if (Obj->Folder())
+		{
 			Obj->Folder()->UnloadObj(Obj);
+			// the object is freed, and the Python objects of it are invalid
+			map<PdGDSObj, int>::iterator it = PKG_GDSObj_Map.find(Obj);
+			if (it != PKG_GDSObj_Map.end())
+			{
+				PKG_GDSObj_List[it->second] = NULL;
+				PKG_GDSObj_Map.erase(it);
+			}
+		}
 	COREARRAY_CATCH_NONE
 }
 

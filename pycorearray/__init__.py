@@ -1199,8 +1199,14 @@ class gdsnode:
 
 
 	def unload(self):
-		"""Unload this node from memory"""
+		"""Unload this node from memory
+
+		This node object can not be used afterwards; get the node again by
+		index().
+		"""
 		cc.unload_gdsn(self.idx, self.pid)
+		self.idx = -1
+		self.pid = 0
 
 
 	def addfile(self, name, filename, compress='', replace=False, visible=True):
