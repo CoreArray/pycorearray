@@ -15,6 +15,21 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Reading a node of variable-length strings or integers ("vl_int" and
+  "vl_uint") with damaged data could return wrong values without an error,
+  also for its undamaged part; it now gives an error such as "Damaged strings
+  found before element 65537."
+- After a failed reading of a damaged node, its undamaged elements could be
+  read incorrectly without an error.
+- `readex()` with a selection could return wrong values or crash on "vl_int"
+  and "vl_uint" nodes with 9-byte values (e.g., at least 2^56 in "vl_uint").
+- Reading a node compressed with a random-access method could return wrong
+  values without an error, if a damaged block was longer than expected.
+- Reading a node with damaged compressed data might never return, or use a
+  huge amount of memory; reading a run-length encoded or sparse node might
+  never return if the size of its index was damaged.
+- Damaged ZIP compressed data gave the error "Writable only and please call
+  'readmode()' before reading." instead of the real one.
 - Python was terminated if the data could not be saved (e.g., disk full) by
   `close()`, `getfile()` or `unload()`; now there is an error, and `close()`
   closes the file anyway.
@@ -27,6 +42,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `delete()` crashed Python in a damaged GDS file, if the data of the node were
   also the data or the description of another node or the description of the
   node itself.
+- `show()` never returned if a folder contained itself in a damaged GDS file.
 - A virtual folder linking to its own GDS file, directly or via other files, is
   not opened any more, since it opened the file again inside itself;
   `description()` gives the reason.

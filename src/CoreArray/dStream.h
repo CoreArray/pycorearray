@@ -840,6 +840,8 @@ namespace CoreArray
 		virtual bool ReadMagicNumber(CdStream &Stream);
 		/// reset the variables internally
 		void Reset();
+		/// give an error if the next chunk goes beyond the current block
+		void CheckChunk(ssize_t CmpSize, ssize_t RawSize);
 	};
 
 
@@ -1080,6 +1082,11 @@ namespace CoreArray
 
 		void LoadStream(CdStream *vStream, bool vReadOnly, bool vAllowError,
 			CdLogRecord *Log);
+		/// save the block information corrected by LoadStream() to the file
+		/** Otherwise, the blocks written after a cut-off block can not be found
+		 *  when the file is opened again. A stream without a block in the file
+		 *  gets an empty one. **/
+		void RepairStream();
 		void WriteStream(CdStream *vStream);
 		void Clear();
 
@@ -1113,6 +1120,7 @@ namespace CoreArray
 		SIZE64 fCodeStart;
 		CdObjClassMgr *fClassMgr;
 		bool fReadOnly;
+		bool fNeedRepair;  ///< true if LoadStream() corrected a damaged file
 
 		void _IncStreamSize(CdBlockStream &Block, const SIZE64 NewSize);
 		void _DecStreamSize(CdBlockStream &Block, const SIZE64 NewSize);

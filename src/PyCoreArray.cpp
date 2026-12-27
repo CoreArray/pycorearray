@@ -333,10 +333,6 @@ COREARRAY_DLL_EXPORT PyObject* GDS_Py_Array_Read(PdAbstractArray Obj,
 	{
 		throw ErrGDSFmt(ERR_WRITE_ONLY);
 	}
-	catch (EZLibError &E)
-	{
-		throw ErrGDSFmt(ERR_WRITE_ONLY);
-	}
 
 	return NULL;  // never execute
 }

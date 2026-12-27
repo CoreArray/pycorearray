@@ -5,8 +5,9 @@ Covers: open/read of the bundled example, create/write/read round-trips for
 all common numeric types and string data, every compressor (ZIP / LZMA / LZ4
 and their _RA variants), appending to compressed nodes, compressed and
 damaged nodes in a file opened again, resizing variable-length nodes, nodes
-assigned or copied to themselves, UTF-16 strings, virtual folders, errors in
-saving data, multi-dimensional arrays, sub-region writes, append,
+assigned or copied to themselves, UTF-16 strings, damaged variable-length
+data, virtual folders, errors in saving data, multi-dimensional arrays,
+sub-region writes, append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -856,6 +857,94 @@ def test_utf16_strings():
 		f.close()
 
 
+def _vl_int_bytes(v):
+	# the bytes of integers stored in a 'vl_int' node
+	out = []
+	for x in v:
+		z = (x << 1) ^ (x >> 63)
+		while z >= 0x80:
+			out.append((z & 0x7F) | 0x80); z >>= 7
+		out.append(z)
+	return bytes(out)
+
+
+def test_damaged_variable_length():
+	# damaged strings or 'vl_int' data gave wrong values without an error, also
+	# for the elements after the damage (gdsfmt 1.50.3)
+	fn = os.path.join(tempfile.mkdtemp(), 'vl.gds')
+	for st in ('string', 'cstring', 'vl_int'):
+		if st == 'vl_int':
+			x = np.tile(np.array([200, 5000], dtype=np.int64), 100000)
+		else:
+			x = ['rs%d' % (100000 + i) for i in range(1, 200001)]
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			f.root().add('x', x, storage=st)
+		finally:
+			f.close()
+		# change one byte before the 65537th element
+		with open(fn, 'rb') as fh:
+			b = bytearray(fh.read())
+		if st == 'vl_int':
+			# the first byte of an integer becomes the only one
+			ofs = b.find(_vl_int_bytes([200, 5000, 200, 5000]))
+			i = next(k for k in range(ofs + 100000, len(b)) if b[k] >= 0x80)
+			b[i] ^= 0x80
+		elif st == 'cstring':
+			# a string becomes two strings
+			ofs = b.find(b'rs100001')
+			i = next(k for k in range(ofs + 100000, len(b)) if b[k] != 0)
+			b[i] = 0
+		else:
+			# the length before a string becomes smaller
+			ofs = b.find(b'rs100001') - 1
+			i = next(k for k in range(ofs + 100000, len(b))
+				if b[k+1:k+3] == b'rs')
+			b[i] -= 1
+		with open(fn, 'wb') as fh:
+			fh.write(b)
+		f = pycorearray.gdsfile(); f.open(fn)
+		try:
+			n = f.root().index('x')
+			for k in range(2):
+				try:
+					n.read()
+					assert False, 'reading damaged data should fail'
+				except (OSError, RuntimeError) as e:
+					assert str(e).startswith('Damaged'), (st, str(e))
+				# the elements after the damaged part
+				v = n.read(start=[69999], count=[100000])
+				assert list(v) == list(x[69999:169999]), st
+		finally:
+			f.close()
+
+
+def test_damaged_zip_message():
+	# damaged ZIP data gave "please call 'readmode()' before reading"
+	rng = np.random.default_rng(1000)
+	fn = os.path.join(tempfile.mkdtemp(), 'zip.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		f.root().add('x', rng.integers(0, 10**6, 200000).astype(np.int32),
+			compress='ZIP', closezip=True)
+	finally:
+		f.close()
+	with open(fn, 'rb') as fh:
+		b = bytearray(fh.read())
+	for k in range(len(b) // 2, len(b) // 2 + 64):
+		b[k] ^= 0x5A
+	with open(fn, 'wb') as fh:
+		fh.write(b)
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		f.root().index('x').read()
+		assert False, 'reading damaged data should fail'
+	except (OSError, RuntimeError) as e:
+		assert 'ZIP' in str(e) and 'readmode' not in str(e), str(e)
+	finally:
+		f.close()
+
+
 def test_virtual_folders():
 	# a virtual folder linking to its own file, and one whose linked file does
 	# not exist (gdsfmt 1.50.3)
@@ -907,6 +996,25 @@ def test_virtual_folders():
 			f.close()
 	finally:
 		os.chdir(cwd)
+
+
+def test_readex_vl_9byte():
+	# readex() of 'vl_int' and 'vl_uint' nodes with 9-byte values gave wrong
+	# values (gdsfmt 1.50.3)
+	fn = os.path.join(tempfile.mkdtemp(), 'vl9.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		x = {'vl_uint': np.array([1, 2**63 + 5, 3, 2**64 - 1, 7, 2**60, 9] * 3000,
+				dtype=np.uint64),
+			'vl_int': np.array([1, -2**62 - 5, 3, 2**63 - 1, -7, -2**63, 9] * 3000,
+				dtype=np.int64)}
+		sel = np.zeros(21000, dtype=bool); sel[1::3] = True
+		for st, v in x.items():
+			n = f.root().add(st, v, storage=st)
+			# a 'vl_uint' node is read as int64
+			assert np.array_equal(n.readex([sel]).view(v.dtype), v[sel]), st
+	finally:
+		f.close()
 
 
 def _with_file_size_limit(size, fun):
