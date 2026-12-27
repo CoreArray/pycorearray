@@ -257,6 +257,8 @@ def test_digest_summarize_diagnosis():
 		assert abs(s['mean'] - 499.5) < 1e-9
 		diag = f.diagnosis()
 		assert diag['num_fragment'] >= 1 and diag['size'] > 0
+		# no warning or error
+		assert diag['log'] == []
 	finally:
 		f.close()
 
@@ -897,6 +899,32 @@ def test_stale_node_objects():
 		f.close()
 
 
+def test_node_objects_after_errors():
+	# a folder object was invalid after delete() failed, and unload() did
+	# nothing on the root
+	fn = os.path.join(tempfile.mkdtemp(), 'err.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		d = r.addfolder('dir'); d.add('x', np.arange(3))
+		try:
+			d.delete()
+			assert False, 'deleting a folder with items should fail'
+		except (OSError, RuntimeError) as e:
+			assert 'delete the item(s)' in str(e)
+		assert d.ls() == ['x'] and list(d.index('x').read()) == [0, 1, 2]
+		d.delete(force=True)
+		assert r.ls() == []
+		try:
+			r.unload()
+			assert False, 'unloading the root should fail'
+		except (OSError, RuntimeError) as e:
+			assert 'root' in str(e)
+		assert r.ls() == []
+	finally:
+		f.close()
+
+
 def _vl_int_bytes(v):
 	# the bytes of integers stored in a 'vl_int' node
 	out = []
@@ -1286,6 +1314,8 @@ def test_open_allow_error():
 		# add a new node and change an old one
 		f = pycorearray.gdsfile(); f.open(fn2, readonly=False, allow_error=True)
 		try:
+			# the damage found
+			assert any(x.startswith('ERROR: ') for x in f.diagnosis()['log']), n
 			f.root().add('new', np.arange(1, 11, dtype=np.int32))
 			f.root().index('int').putattr('attr', 'y' * 500)
 		finally:

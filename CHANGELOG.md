@@ -12,6 +12,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   possible for data recovery, e.g., a file cut off at the end after a system
   crash. With `readonly=False`, the damaged block information is corrected in
   the file, so that new data can be written to it.
+- `gdsfile.diagnosis()` also returns 'log', the warnings and errors in the
+  event log of the file, e.g., the damage found by `open(allow_error=True)`.
 
 ### Changed
 
@@ -75,6 +77,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   did not exist.
 - `read()` and `readex()` gave int64 instead of uint64 for a "vl_uint" node,
   so values of at least 2^63 were negative.
+- When `delete()` failed (e.g., on a folder with items, without `force=True`),
+  the node object could not be used any more, although the node was kept.
+- `unload()` on the root did nothing; it now gives the error "Can not unload
+  the root."
 
 ## [0.2.3] - 2026-12-24
 

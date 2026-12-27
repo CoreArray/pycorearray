@@ -507,8 +507,10 @@ class gdsfile:
 
 		Returns
 		-------
-		dict : {num_fragment, size} - the number of data fragments and the
-		total file size in bytes
+		dict : {num_fragment, size, log} - the number of data fragments, the
+		total file size in bytes, and the warnings and errors in the event log
+		of the file as a list of str, e.g., the damage found by
+		open(allow_error=True)
 		"""
 		return cc.diagnosis_gds(self.fileid)
 
@@ -1211,7 +1213,7 @@ class gdsnode:
 		"""Unload this node from memory
 
 		This node object can not be used afterwards; get the node again by
-		index().
+		index(). The root can not be unloaded.
 		"""
 		cc.unload_gdsn(self.idx, self.pid)
 		self.idx = -1

@@ -1239,13 +1239,7 @@ PY_EXPORT PyObject* gdsnDelete(PyObject *self, PyObject *args)
 		return NULL;
 	COREARRAY_TRY
 		CdGDSObj *Obj = get_obj(nidx, ptr_int);
-		// drop it from the tracking list as well
-		map<PdGDSObj, int>::iterator it = PKG_GDSObj_Map.find(Obj);
-		if (it != PKG_GDSObj_Map.end())
-		{
-			PKG_GDSObj_List[it->second] = NULL;
-			PKG_GDSObj_Map.erase(it);
-		}
+		// it also drops the node from the tracking list, after it is deleted
 		GDS_Node_Delete(Obj, force);
 	COREARRAY_CATCH_NONE
 }
@@ -1663,16 +1657,15 @@ PY_EXPORT PyObject* gdsnUnload(PyObject *self, PyObject *args)
 		return NULL;
 	COREARRAY_TRY
 		CdGDSObj *Obj = get_obj(nidx, ptr);
-		if (Obj->Folder())
+		if (!Obj->Folder())
+			throw ErrGDSFmt("Can not unload the root.");
+		Obj->Folder()->UnloadObj(Obj);
+		// the object is freed, and the Python objects of it are invalid
+		map<PdGDSObj, int>::iterator it = PKG_GDSObj_Map.find(Obj);
+		if (it != PKG_GDSObj_Map.end())
 		{
-			Obj->Folder()->UnloadObj(Obj);
-			// the object is freed, and the Python objects of it are invalid
-			map<PdGDSObj, int>::iterator it = PKG_GDSObj_Map.find(Obj);
-			if (it != PKG_GDSObj_Map.end())
-			{
-				PKG_GDSObj_List[it->second] = NULL;
-				PKG_GDSObj_Map.erase(it);
-			}
+			PKG_GDSObj_List[it->second] = NULL;
+			PKG_GDSObj_Map.erase(it);
 		}
 	COREARRAY_CATCH_NONE
 }
@@ -1742,19 +1735,35 @@ PY_EXPORT PyObject* gdsnGetFile(PyObject *self, PyObject *args)
 }
 
 
-/// File fragment diagnosis; returns dict {num_fragment, size}
+/// File fragment diagnosis; returns dict {num_fragment, size, log}
 PY_EXPORT PyObject* gdsDiagnosis(PyObject *self, PyObject *args)
 {
 	int file_id;
 	if (!PyArg_ParseTuple(args, "i", &file_id))
 		return NULL;
 	int nfrag = 0; double sz = NaN;
+	vector<string> log;
 	COREARRAY_TRY
 		CdGDSFile *file = GDS_ID2File(file_id);
 		nfrag = file->GetNumOfFragment();
 		sz = file->GetFileSize();
+		// the event log, e.g., the damage found by open(allow_error=True);
+		// without COREARRAY_CODE_USING_LOG, only warnings and errors
+		vector<CdLogRecord::TdItem> &L = file->Log().List();
+		for (size_t i=0; i < L.size(); i++)
+			log.push_back(string(L[i].TypeStr()) + ": " + RawText(L[i].Msg));
 	COREARRAY_CATCH
-	return Py_BuildValue("{s:i,s:d}", "num_fragment", nfrag, "size", sz);
+	PyObject *lst = PyList_New(log.size());
+	if (!lst) return NULL;
+	for (size_t i=0; i < log.size(); i++)
+	{
+		PyObject *s = PyUnicode_DecodeUTF8(log[i].c_str(), log[i].size(),
+			"replace");
+		if (!s) { Py_DECREF(lst); return NULL; }
+		PyList_SET_ITEM(lst, i, s);
+	}
+	return Py_BuildValue("{s:i,s:d,s:N}", "num_fragment", nfrag, "size", sz,
+		"log", lst);
 }
 
 
