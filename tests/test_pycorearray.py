@@ -254,6 +254,7 @@ def test_digest_summarize_diagnosis():
 		assert n.digest('sha256') == hashlib.sha256(v.tobytes()).hexdigest()
 		s = n.summarize()
 		assert s['min'] == 0 and s['max'] == 999 and s['n'] == 1000
+		assert type(s['min']) is int and type(s['max']) is int
 		assert abs(s['mean'] - 499.5) < 1e-9
 		diag = f.diagnosis()
 		assert diag['num_fragment'] >= 1 and diag['size'] > 0
@@ -1221,8 +1222,13 @@ def test_vl_uint_dtype():
 			assert np.array_equal(n.read(), v), nm
 			assert np.array_equal(n.readex([sel]), v[sel]), nm
 			assert n.description()['type'] == 'Integer'
+			# exact min and max, beyond the 53 bits of a float
+			s = n.summarize()
+			assert (s['min'], s['max']) == (0, 2**64 - 1), nm
 		n = r.index('y')
 		assert n.read().dtype == np.int64 and np.array_equal(n.read(), w)
+		s = n.summarize()
+		assert (s['min'], s['max']) == (-2**63, 2**63 - 1)
 	f = pycorearray.gdsfile(); f.create(fn)
 	try:
 		r = f.root()

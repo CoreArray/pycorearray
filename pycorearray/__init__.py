@@ -1346,7 +1346,9 @@ class gdsnode:
 
 		Returns
 		-------
-		dict : for numeric data {min, max, mean, num_na, n}; otherwise {n}
+		dict : for numeric data {min, max, mean, num_na, n}; otherwise {n}.
+		For integers, min and max are int and exact, also for 64-bit
+		integers beyond 2^53; mean is a float.
 
 		Examples
 		--------
@@ -1354,7 +1356,7 @@ class gdsnode:
 		>>> f.open(gds.get_example_path('ceu_exon.gds'))
 		>>> s = f.index('position').summarize()
 		>>> s['min'], s['max'], s['num_na'], s['n']
-		(610217.0, 237954571.0, 0, 1348)
+		(610217, 237954571, 0, 1348)
 		>>> f.close()
 		"""
 		d = self.description()
@@ -1366,8 +1368,13 @@ class gdsnode:
 			finite = v[np.isfinite(v)]
 			n = int(v.size)
 			if finite.size:
-				return dict(min=float(finite.min()), max=float(finite.max()),
-					mean=float(finite.mean()), num_na=n - int(finite.size), n=n)
+				if arr.dtype.kind in ('i', 'u'):
+					# exact, while a float has 53 bits for 64-bit integers
+					mn, mx = int(arr.min()), int(arr.max())
+				else:
+					mn, mx = float(finite.min()), float(finite.max())
+				return dict(min=mn, max=mx, mean=float(finite.mean()),
+					num_na=n - int(finite.size), n=n)
 			return dict(min=float('nan'), max=float('nan'), mean=float('nan'),
 				num_na=n, n=n)
 		return dict(n=int(arr.size))

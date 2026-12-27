@@ -28,6 +28,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reading a variable-length string node at many positions that are close but
   not adjacent (e.g., `read()` of every third string) is faster: the offset
   index in the GDS file is read only when it can move the position forward.
+- `summarize()` gives the minimum and maximum of integers as int instead of
+  float, so that they are exact also for 64-bit integers beyond 2^53 (e.g.,
+  2^63-1 was given as 9.223372036854776e+18).
 - The docstrings of `gdsfile.sync()`, `gdsnode.readmode()` and
   `gdsnode.compression()` describe the new behavior below.
 
