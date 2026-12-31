@@ -27,6 +27,7 @@ array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=int32)
 # import numpy
 import numpy as np
 # import os
+import numbers
 import os
 # import c library
 import pycorearray.ccall as cc
@@ -778,7 +779,13 @@ class gdsnode:
 			if None, an empty node is created
 		storage : str
 			the storage mode, e.g. 'int8', 'int32', 'float64', 'string',
-			'packedreal16', 'fstring'; if '', it is inferred from 'val'
+			'packedreal16', 'fstring', 'sp.int32' (sparse), 'sp.real8'; if '',
+			it is inferred from 'val'. New sparse nodes are stored in a more
+			compact format, which cannot be read by pycorearray 0.2.3 or
+			earlier (gdsfmt before v1.50.4); the existing nodes keep the old
+			format and can still be read and appended to. To create a node
+			readable by the earlier versions, use the class name of the old
+			format as storage, e.g., 'dSparseInt32' or 'dSparseReal64'.
 		compress : str
 			the compression method, e.g. '', 'ZIP', 'ZIP_RA', 'LZMA',
 			'LZMA_RA', 'LZ4', 'LZ4_RA'
@@ -796,7 +803,11 @@ class gdsnode:
 		maxlen : int
 			maximum length for fixed-length strings (fstring*)
 		offset, scale : float
-			offset / scale for packed real numbers (packedreal*)
+			offset / scale for packed real numbers (packedreal*); for the
+			sparse arrays of packed real numbers ('sp.real8', 'sp.real8u',
+			'sp.real16' and 'sp.real16u'), only scale, since offset is always
+			0 (by default, scale=0.01 for 'sp.real8' and 'sp.real8u', and
+			0.0001 for 'sp.real16' and 'sp.real16u')
 
 		Returns
 		-------
@@ -1018,17 +1029,30 @@ class gdsnode:
 		cc.setdim_gdsn(self.idx, self.pid, [int(d) for d in dim], bool(permute))
 
 
-	def compression(self, compress=''):
+	def compression(self, compress='', nthread=1):
 		"""Set the compression mode of a node
 
 		If a compressed node is still in writing mode, the writing is finished
 		first (see readmode()). The node is not changed if there is an error,
 		e.g., an invalid compression method.
 
+		With nthread > 1, multiple threads are used if the new compression
+		method supports random access (e.g., 'ZIP_RA'), and the current data
+		are not compressed or can also be accessed randomly. One thread is
+		used if there are not enough data (e.g., less than 8MB before
+		compression with the default block size), or for 'LZMA_RA.ultra' and
+		'LZMA_RA.ultra_max'. The data are the same, but the compressed data
+		and their size are slightly different from nthread=1; they do not
+		depend on the number of threads if it is more than one. Each thread
+		needs its own memory, e.g., about 93MB for 'LZMA_RA' and 673MB for
+		'LZMA_RA.max'.
+
 		Parameters
 		----------
 		compress : str
 			the compression method, e.g. '', 'ZIP', 'LZMA_RA', 'LZ4_RA'
+		nthread : int
+			the number of threads
 
 		Returns
 		-------
@@ -1054,7 +1078,10 @@ class gdsnode:
 		>>> import os
 		>>> os.remove('test.gds')
 		"""
-		cc.compression_gdsn(self.idx, self.pid, compress)
+		if isinstance(nthread, bool) or not isinstance(nthread, numbers.Integral) \
+				or nthread < 1:
+			raise ValueError("'nthread' should be a positive integer.")
+		cc.compression_gdsn(self.idx, self.pid, compress, int(nthread))
 		return self
 
 

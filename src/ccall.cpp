@@ -113,15 +113,16 @@ namespace pycorearray
 			ClassMap["sbit32"] = TdTraits< C_Int32          >::StreamName();
 			ClassMap["sbit64"] = TdTraits< C_Int64          >::StreamName();
 
-			ClassMap["sp.int"]   = TdTraits< TSpInt32 >::StreamName();
-			ClassMap["sp.int8"]  = TdTraits< TSpInt8 >::StreamName();
-			ClassMap["sp.int16"] = TdTraits< TSpInt16 >::StreamName();
-			ClassMap["sp.int32"] = TdTraits< TSpInt32 >::StreamName();
-			ClassMap["sp.int64"] = TdTraits< TSpInt64 >::StreamName();
-			ClassMap["sp.uint8"]  = TdTraits< TSpUInt8 >::StreamName();
-			ClassMap["sp.uint16"] = TdTraits< TSpUInt16 >::StreamName();
-			ClassMap["sp.uint32"] = TdTraits< TSpUInt32 >::StreamName();
-			ClassMap["sp.uint64"] = TdTraits< TSpUInt64 >::StreamName();
+			// the format of sparse arrays since gdsfmt v1.50.4
+			ClassMap["sp.int"]   = TdTraits< TSpv<C_Int32> >::StreamName();
+			ClassMap["sp.int8"]  = TdTraits< TSpv<C_Int8> >::StreamName();
+			ClassMap["sp.int16"] = TdTraits< TSpv<C_Int16> >::StreamName();
+			ClassMap["sp.int32"] = TdTraits< TSpv<C_Int32> >::StreamName();
+			ClassMap["sp.int64"] = TdTraits< TSpv<C_Int64> >::StreamName();
+			ClassMap["sp.uint8"]  = TdTraits< TSpv<C_UInt8> >::StreamName();
+			ClassMap["sp.uint16"] = TdTraits< TSpv<C_UInt16> >::StreamName();
+			ClassMap["sp.uint32"] = TdTraits< TSpv<C_UInt32> >::StreamName();
+			ClassMap["sp.uint64"] = TdTraits< TSpv<C_UInt64> >::StreamName();
 
 			ClassMap["rle.int"]   = TdTraits< TRleInt32 >::StreamName();
 			ClassMap["rle.uint8"] = TdTraits< TRleUInt8 >::StreamName();
@@ -142,9 +143,13 @@ namespace pycorearray
 			ClassMap["packedreal24u"] = TdTraits< TReal24u >::StreamName();
 			ClassMap["packedreal32"]  = TdTraits< TReal32 >::StreamName();
 			ClassMap["packedreal32u"] = TdTraits< TReal32u >::StreamName();
-			ClassMap["sp.real"]    = TdTraits< TSpReal64 >::StreamName();
-			ClassMap["sp.real32"]  = TdTraits< TSpReal32 >::StreamName();
-			ClassMap["sp.real64"]  = TdTraits< TSpReal64 >::StreamName();
+			ClassMap["sp.real"]    = TdTraits< TSpv<C_Float64> >::StreamName();
+			ClassMap["sp.real32"]  = TdTraits< TSpv<C_Float32> >::StreamName();
+			ClassMap["sp.real64"]  = TdTraits< TSpv<C_Float64> >::StreamName();
+			ClassMap["sp.real8"]   = TdTraits< TSpv<TReal8> >::StreamName();
+			ClassMap["sp.real8u"]  = TdTraits< TSpv<TReal8u> >::StreamName();
+			ClassMap["sp.real16"]  = TdTraits< TSpv<TReal16> >::StreamName();
+			ClassMap["sp.real16u"] = TdTraits< TSpv<TReal16u> >::StreamName();
 			ClassMap["rle.float"]   = TdTraits< TRleReal32 >::StreamName();
 			ClassMap["rle.float32"] = TdTraits< TRleReal32 >::StreamName();
 			ClassMap["rle.real"]    = TdTraits< TRleReal64 >::StreamName();
@@ -1096,6 +1101,22 @@ PY_EXPORT PyObject* gdsnAddNode(PyObject *self, PyObject *args)
 			throw ErrGDSFmt(ERR_NOT_FOLDER);
 		CdGDSAbsFolder &Dir = *((CdGDSAbsFolder*)obj);
 
+		// checked before an existing node is replaced
+		const char *stm = map_storage(storage);
+		static const char *SpPackedReal[] =
+		{
+			TdTraits< TSpv<TReal8> >::StreamName(),
+			TdTraits< TSpv<TReal8u> >::StreamName(),
+			TdTraits< TSpv<TReal16> >::StreamName(),
+			TdTraits< TSpv<TReal16u> >::StreamName()
+		};
+		for (size_t i=0; i < sizeof(SpPackedReal)/sizeof(*SpPackedReal); i++)
+		{
+			if ((strcmp(stm, SpPackedReal[i]) == 0) &&
+					CoreArray::IsFinite(offset) && (offset != 0))
+				throw ErrGDSFmt("'offset' should be zero for a sparse array.");
+		}
+
 		int IdxReplace = -1;
 		if (replace)
 		{
@@ -1107,7 +1128,6 @@ PY_EXPORT PyObject* gdsnAddNode(PyObject *self, PyObject *args)
 			}
 		}
 
-		const char *stm = map_storage(storage);
 		CdGDSObj *rv_obj = NULL;
 		if (strcmp(stm, "$FOLDER$") == 0)
 			rv_obj = new CdGDSFolder();
@@ -1404,12 +1424,16 @@ PY_EXPORT PyObject* gdsnSetDim(PyObject *self, PyObject *args)
 /// Set a new compression mode
 PY_EXPORT PyObject* gdsnCompress(PyObject *self, PyObject *args)
 {
-	int nidx; Py_ssize_t ptr_int; const char *cp;
-	if (!PyArg_ParseTuple(args, "ins", &nidx, &ptr_int, &cp))
+	int nidx; Py_ssize_t ptr_int; const char *cp; int nthread;
+	if (!PyArg_ParseTuple(args, "insi", &nidx, &ptr_int, &cp, &nthread))
 		return NULL;
 	COREARRAY_TRY
 		CdGDSObj *Obj = get_obj(nidx, ptr_int);
-		if (dynamic_cast<CdContainer*>(Obj))
+		if (nthread < 1)
+			throw ErrGDSFmt("'nthread' should be a positive integer.");
+		if (dynamic_cast<CdAllocArray*>(Obj))
+			static_cast<CdAllocArray*>(Obj)->SetPackedMode(cp, nthread);
+		else if (dynamic_cast<CdContainer*>(Obj))
 			static_cast<CdContainer*>(Obj)->SetPackedMode(cp);
 		else if (dynamic_cast<CdGDSStreamContainer*>(Obj))
 			static_cast<CdGDSStreamContainer*>(Obj)->SetPackedMode(cp);

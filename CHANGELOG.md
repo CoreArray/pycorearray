@@ -17,12 +17,25 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `cleanup_gds()` has the argument `sort`, as `cleanup.gds()` in R, to
   rearrange the data blocks: the header blocks of all nodes first, followed by
   the data blocks grouped by node. It is True by default, as in R.
+- New storage types "sp.real8", "sp.real8u", "sp.real16" and "sp.real16u":
+  sparse arrays of packed real numbers, stored as 8-bit or 16-bit integers
+  with the `scale` of `add()` (by default 0.01 for 8 bits and 0.0001 for 16
+  bits) and without an offset.
+- `gdsnode.compression()` has the argument `nthread`, for compressing the data
+  with multiple threads, if the new compression method supports random access
+  (e.g., "ZIP_RA").
 
 ### Changed
 
 - The bundled CoreArray library is updated to the version in the R package
-  gdsfmt v1.50.3, which fixes the bugs below, except the first two, which are
-  fixed in pycorearray.
+  gdsfmt v1.50.4, which fixes most of the bugs below; those on node objects,
+  `delete()` and `unload()` are fixed in pycorearray.
+- New "sp.*" nodes are stored in a new format of sparse arrays, which makes
+  the files smaller, but the nodes cannot be read by pycorearray 0.2.3 or
+  earlier (and gdsfmt before v1.50.4); their trait is, e.g., "SpInt32"
+  instead of "SparseInt32". The existing nodes keep their format and can still
+  be read and appended to. To create a node in the old format, give its class
+  name as `storage`, e.g., "dSparseInt32".
 - `gdsnode.unload()` makes the node object invalid, as `delete()` does; get
   the node again by `index()`.
 - Reading a variable-length string node at many positions that are close but
@@ -87,6 +100,33 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the node object could not be used any more, although the node was kept.
 - `unload()` on the root did nothing; it now gives the error "Can not unload
   the root."
+- If the last row of a sparse, run-length encoded, "vl_int", "vl_uint" or
+  variable-length string node was incomplete when the file was closed,
+  appending more data or copying the node after reopening the file could
+  damage the data; the incomplete row is now removed, as in the nodes of the
+  other storage types.
+- If Python stopped unexpectedly after `sync()`, data appended later to a
+  sparse, "vl_int", "vl_uint" or variable-length string node in the file
+  opened again were saved at a wrong position.
+- `sync()` did not save the values replaced by `write()` with `start` and
+  `count`, until the file was closed.
+- Appending zeros to a compressed sparse node in the reading mode gave no
+  error, but damaged the node.
+- Appending data to a node with a zero-length dimension other than the first
+  one (e.g., `valdim=[3, 0]`) seemed to succeed, but changed its dimension; it
+  now gives an error.
+- Reading a string with a damaged length might take very long and use a huge
+  amount of memory.
+- The last one to three values were truncated instead of rounded, when real
+  numbers were read as integers (e.g., `read(cvt='int32')`).
+- Random access to a sparse node was slow if the file had been closed and
+  opened again between many small appends.
+- Reading a damaged "ZIP_RA" or "LZMA_RA" node might return incorrect values
+  without an error, if the reading stopped exactly at the end of a compressed
+  block.
+- The C function `GDS_Array_ReadDataEx()` in the C API might fail on a
+  variable-length string node, if no string was selected up to the end of the
+  node.
 
 ## [0.2.3] - 2026-12-24
 

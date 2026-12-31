@@ -9,7 +9,9 @@ assigned or copied to themselves, UTF-16 strings, nodes of closed files or
 unloaded, damaged variable-length data, the dtype of 'vl_uint' nodes, sync()
 of compressed nodes, compression() of nodes in writing mode, virtual folders,
 errors in saving data, opening damaged files, cleanup_gds(sort=True),
-multi-dimensional arrays, sub-region writes, append,
+incomplete last rows, sync() and appending after a crash, sparse packed real
+numbers, compression(nthread=), multi-dimensional arrays, sub-region writes,
+append,
 folders, attributes, setdim, exist and delete, and the run-length encoded
 ("rle.*"), sparse ("sp.*") and unsigned packed real ("packedreal*u") storage
 types.
@@ -377,6 +379,9 @@ def test_sparse_types():
 			x = np.abs(v) if np.dtype(dt).kind == 'u' else v
 			r.add(st, x.astype(dt), storage=st)
 		r.add('sp.int', np.array([0, 2, 0], dtype=np.int32), storage='sp.int')
+		n = r.add('old', np.array([0, 2, 0], dtype=np.int32),
+			storage='dSparseInt32')
+		n.append(np.array([0, 5], dtype=np.int32))
 		r.add('sp.real', np.array([0, 0.5, 0]), storage='sp.real')
 		r.add('mat', mat, storage='sp.int32')
 		n = r.add('grow', np.array([0, 0, 3, 0], dtype=np.int16), storage='sp.int16')
@@ -393,8 +398,13 @@ def test_sparse_types():
 			n = r.index(st)
 			got = n.read()
 			assert n.is_sparse() and np.array_equal(got, x), st
-		assert r.index('sp.int').description()['trait'] == 'SparseInt32'
-		assert r.index('sp.real').description()['trait'] == 'SparseReal64'
+		# the format of sparse arrays since gdsfmt v1.50.4
+		assert r.index('sp.int').description()['trait'] == 'SpInt32'
+		assert r.index('sp.real').description()['trait'] == 'SpReal64'
+		# the previous format
+		n = r.index('old')
+		assert n.description()['trait'] == 'SparseInt32' and n.is_sparse()
+		assert list(n.read()) == [0, 2, 0, 0, 5]
 		got = r.index('mat').read()
 		assert got.shape == (4, 6) and np.array_equal(got, mat)
 		assert list(r.index('grow').read()) == [0, 0, 3, 0, 0, 4]
@@ -1398,6 +1408,386 @@ def test_cleanup_sort():
 				dat = fh.read()
 			# the strings of 'b' are before the integers of 'a'
 			assert dat.find(b'zz0000') < dat.find(va[0].tobytes() * 4)
+
+
+def _values(st, v):
+	# the values 'v' for the storage mode 'st'
+	if 'string' in st:
+		return [str(int(a)) for a in v]
+	if 'real' in st or 'float' in st:
+		return np.asarray(v, dtype=np.float64)
+	if st == 'bit8':
+		return np.asarray(v, dtype=np.uint8)
+	if st in ('vl_int', 'vl_uint'):
+		return np.asarray(v, dtype=np.int64 if st == 'vl_int' else np.uint64)
+	return np.asarray(v, dtype=np.int32)
+
+
+def _concat(*a):
+	return sum((list(x) for x in a), []) if isinstance(a[0], list) else \
+		np.concatenate(a)
+
+
+def _same(x, y):
+	x = np.asarray(x).ravel()
+	return x.dtype == object and list(x) == list(y) or \
+		x.dtype != object and np.array_equal(x, np.asarray(y))
+
+
+def test_append_incomplete_row():
+	# if the last row of a sparse, run-length encoded, 'vl_int', 'vl_uint' or
+	# variable-length string node was incomplete when the file was closed,
+	# appending more data or copying the node after reopening the file could
+	# damage the data; the incomplete row is now removed (gdsfmt 1.50.4)
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'a.gds'); fn2 = os.path.join(d, 'b.gds')
+	NR = 1000
+	def check(n, val, msg):
+		assert n.description()['dim'] == [len(val) // NR, NR], msg
+		assert _same(n.read(), val), msg
+		for j in sorted({len(val) // NR, 1, 150, 101, 250}):
+			if j <= len(val) // NR:
+				assert _same(n.read(start=[j-1, 0], count=[1, NR]),
+					val[(j-1)*NR:j*NR]), (msg, j)
+	for st in ('int32', 'bit8', 'vl_int', 'vl_uint', 'string', 'cstring',
+			'string16', 'sp.int32', 'sp.real64', 'dSparseInt32', 'rle.int32',
+			'rle.float64', 'rle.string'):
+		# 101.5 rows: the values and zeros go on in the incomplete row
+		x = rng.choice(np.r_[0, 0, np.arange(1, 201)], 101*NR + NR//2)
+		i = 101*NR
+		x[i-21:i+20] = 0 if st in ('sp.int32', 'rle.int32') else 7
+		x = _values(st, x); xx = x[:i]
+		y = _values(st, rng.choice(np.r_[0, np.arange(1, 201)], 200*NR))
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			for nm in ('a', 'c'):
+				f.root().add(nm, storage=st, valdim=[0, NR]).append(x)
+			f.root().add('zero', storage=st, valdim=[0, NR]).append(x[:900])
+			f.root().add('y', y, storage=st, valdim=[200, NR])
+		finally:
+			f.close()
+		# copy the node to another file, and append more to the new node
+		f = pycorearray.gdsfile(); f.open(fn)
+		f2 = pycorearray.gdsfile(); f2.create(fn2)
+		try:
+			check(f.root().index('a'), xx, st + ' reopened')
+			n = f2.root().copyto('a', f.root().index('a'))
+			n.append(y)
+			check(n, _concat(xx, y), st + ' copied')
+		finally:
+			f2.close(); f.close()
+		f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+		try:
+			r = f.root()
+			r.index('a').append(y)
+			r.index('zero').append(y)
+			if st != 'cstring':
+				r.index('c').setdim([150, NR])
+				r.index('c').append(y)
+			zero = [''] * (49*NR) if 'string' in st else _values(st, [0] * (49*NR))
+			for k in (1, 2):
+				r = f.root()
+				check(r.index('a'), _concat(xx, y), '%s append %d' % (st, k))
+				check(r.index('zero'), y, '%s no complete row %d' % (st, k))
+				if st != 'cstring':
+					check(r.index('c'), _concat(xx, zero, y),
+						'%s longer %d' % (st, k))
+				f.close()
+				f = pycorearray.gdsfile(); f.open(fn)
+		finally:
+			f.close()
+
+
+def test_append_incomplete_row_setdim():
+	# the dimension is changed when the last row is incomplete, and a node
+	# without columns (gdsfmt 1.50.4)
+	fn = os.path.join(tempfile.mkdtemp(), 'a.gds')
+	for st in ('int32', 'vl_int', 'string', 'sp.int32', 'dSparseInt32',
+			'rle.int32', 'rle.string'):
+		for val in (np.arange(101, 115), np.full(14, 7)):
+			v10 = _values(st, val[:10])
+			v13 = _values(st, np.r_[val[:10], 1:4])
+			for cp in ('', 'ZIP_RA'):
+				msg = (st, cp, int(val[0]))
+				f = pycorearray.gdsfile(); f.create(fn)
+				try:
+					f.root().add('x', storage=st, valdim=[0, 5],
+						compress=cp).append(_values(st, val))
+				finally:
+					f.close()
+				# the same number of elements
+				for dm in ([10], [5, 2], [10]):
+					f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+					try:
+						n = f.root().index('x')
+						n.setdim(dm)
+						assert _same(n.read(), v10), msg + (dm,)
+					finally:
+						f.close()
+				f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+				try:
+					n = f.root().index('x')
+					k = f.root().copyto('copy', n)
+					if cp:
+						k.compression('')
+					k.append(_values(st, [1, 2, 3]))
+					assert _same(k.read(), v13), msg + ('copy',)
+					if cp:
+						n.compression('')
+					n.append(_values(st, [1, 2, 3]))
+					for i in (1, 2):
+						assert _same(n.read(), v13), msg + (i,)
+						f.close()
+						f = pycorearray.gdsfile(); f.open(fn)
+						n = f.root().index('x')
+				finally:
+					f.close()
+		# no column: nothing can be appended
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			n = f.root().add('x', storage=st, valdim=[3, 0])
+			try:
+				n.append(_values(st, [1, 2, 3]))
+				assert False, 'appending to a node without columns should fail'
+			except OSError as e:
+				assert 'length of another dimension is zero' in str(e)
+			assert n.description()['dim'] == [3, 0], st
+		finally:
+			f.close()
+
+
+def test_sync_append_after_crash():
+	# data appended to a file left by Python stopping after sync() were saved
+	# at a wrong position in a sparse, 'vl_int' or string node (gdsfmt 1.50.4)
+	import shutil
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'a.gds'); fn2 = os.path.join(d, 'b.gds')
+	val2 = np.tile([7, 7, 0, 3], 50000)
+	for st in ('int32', 'vl_int', 'string', 'cstring', 'sp.int32',
+			'dSparseInt32', 'rle.int32', 'rle.string'):
+		for v1 in (np.full(1000, 7), rng.integers(0, 10, 100000)):
+			f = pycorearray.gdsfile(); f.create(fn)
+			try:
+				n = f.root().add('x', storage=st)
+				n.append(_values(st, v1))
+				f.sync()
+				# the first value continues the last one before sync()
+				n.append(_values(st, np.r_[np.full(300, v1[-1]), val2]))
+				# what is left if Python stops now
+				shutil.copyfile(fn, fn2)
+			finally:
+				f.close()
+			ref = np.r_[v1, 1:10, val2]
+			f = pycorearray.gdsfile(); f.open(fn2, readonly=False, allow_error=True)
+			try:
+				n = f.root().index('x')
+				assert _same(n.read(), _values(st, v1)), st
+				n.append(_values(st, np.arange(1, 10)))
+				n.append(_values(st, val2))
+				for k in (1, 2):
+					assert _same(n.read(), _values(st, ref)), (st, k)
+					assert _same(n.read(start=[131072], count=[5]),
+						_values(st, ref[131072:131077])), (st, k)
+					f.close()
+					f = pycorearray.gdsfile(); f.open(fn2)
+					n = f.root().index('x')
+			finally:
+				f.close()
+
+
+def test_sync_write():
+	# sync() did not save the values replaced by write() with 'start' and
+	# 'count' (gdsfmt 1.50.4)
+	import shutil
+	d = tempfile.mkdtemp()
+	fn = os.path.join(d, 'a.gds'); fn2 = os.path.join(d, 'b.gds')
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		n1 = r.add('int', np.arange(1, 11, dtype=np.int32))
+		n2 = r.add('str', ['a', 'b', 'c'])
+		n3 = r.add('zero', np.array([1, 0, 0], dtype=np.int32), storage='sp.int32')
+		f.sync()
+		n1.write(np.array([99], dtype=np.int32), start=[4], count=[1])
+		n2.write(['z'], start=[1], count=[1])
+		n3.append(np.array([0, 0], dtype=np.int32))
+		n3.read()
+		f.sync()
+		shutil.copyfile(fn, fn2)
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn2)
+	try:
+		r = f.root()
+		assert list(r.index('int').read()) == [1, 2, 3, 4, 99, 6, 7, 8, 9, 10]
+		assert list(r.index('str').read()) == ['a', 'z', 'c']
+		assert list(r.index('zero').read()) == [1, 0, 0, 0, 0]
+	finally:
+		f.close()
+
+
+def test_damaged_string_length():
+	# reading a string with a damaged length might take very long and use a
+	# huge amount of memory (gdsfmt 1.50.4)
+	fn = os.path.join(tempfile.mkdtemp(), 'a.gds')
+	s = 'ABCDEFGHIJKLMNO'
+	for st in ('string', 'rle.string'):
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			f.root().add('x', ['a', s, 'b'], storage=st)
+		finally:
+			f.close()
+		with open(fn, 'rb') as fh:
+			b = bytearray(fh.read())
+		i = b.find(s.encode()) - 1
+		assert b[i] == len(s)
+		b[i:i+7] = bytes([255]*6 + [1])
+		with open(fn, 'wb') as fh:
+			fh.write(b)
+		f = pycorearray.gdsfile(); f.open(fn)
+		try:
+			n = f.root().index('x')
+			try:
+				n.read()
+				assert False, 'reading a damaged string should fail'
+			except (OSError, RuntimeError):
+				pass
+			assert list(n.read(start=[0], count=[1])) == ['a'], st
+		finally:
+			f.close()
+
+
+def test_read_real_as_int():
+	# the last one to three values were truncated instead of rounded, when
+	# real numbers were read as integers (gdsfmt 1.50.4)
+	fn = os.path.join(tempfile.mkdtemp(), 'a.gds')
+	x = np.arange(1, 1001) + 0.75
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		n = f.root().add('x', x)
+		for cvt in ('int32', 'int16', 'int64'):
+			for m in (1, 2, 3, 5, 1000):
+				v = n.read(start=[0], count=[m], cvt=cvt)
+				assert np.array_equal(v, np.round(x[:m])), (cvt, m)
+	finally:
+		f.close()
+
+
+def test_sparse_compressed_append():
+	# appending zeros to a compressed sparse node in the reading mode gave no
+	# error, but damaged the node (gdsfmt 1.50.4)
+	fn = os.path.join(tempfile.mkdtemp(), 'a.gds')
+	for st in ('sp.int32', 'dSparseInt32'):
+		f = pycorearray.gdsfile(); f.create(fn)
+		try:
+			n = f.root().add('z', np.array([1, 0, 2], dtype=np.int32),
+				storage=st, compress='ZIP_RA', closezip=True)
+			for i in (1, 2):
+				for v in ([0, 0], [0, 5]):
+					try:
+						n.append(np.array(v, dtype=np.int32))
+						assert False, 'appending to compressed data should fail'
+					except (OSError, RuntimeError) as e:
+						assert "compression" in str(e)
+				assert list(n.read()) == [1, 0, 2], (st, i)
+				f.close()
+				f = pycorearray.gdsfile(); f.open(fn, readonly=False)
+				n = f.root().index('z')
+		finally:
+			f.close()
+
+
+def test_sparse_packedreal():
+	# 'sp.real8', 'sp.real8u', 'sp.real16' and 'sp.real16u': sparse arrays of
+	# packed real numbers, with a scale and without an offset (gdsfmt 1.50.4)
+	rng = np.random.default_rng(1000)
+	fn = os.path.join(tempfile.mkdtemp(), 'a.gds')
+	v = np.zeros(1000)
+	v[::7] = np.round(rng.uniform(-1.2, 1.2, len(v[::7])), 2)
+	v[11] = np.nan
+	m = np.zeros(50); m[::3] = np.arange(17) / 127
+	f = pycorearray.gdsfile(); f.create(fn)
+	try:
+		r = f.root()
+		for st, scale in (('sp.real8', 0.01), ('sp.real8u', 0.01),
+				('sp.real16', 0.0001), ('sp.real16u', 0.0001)):
+			x = np.abs(v) if st.endswith('u') else v
+			n = r.add(st, x, storage=st)
+			assert n.is_sparse() and n.description()['trait'] == \
+				'Sp' + {'8': 'Real8', '8u': 'Real8U', '16': 'Real16',
+					'16u': 'Real16U'}[st[7:]], st
+			assert np.allclose(n.read(), np.round(x / scale) * scale,
+				equal_nan=True), st
+		r.add('m', m, storage='sp.real8', scale=1/127)
+		r.copyto('m2', r.index('m'))
+		try:
+			r.add('bad', storage='sp.real8', offset=1)
+			assert False, 'a nonzero offset should fail'
+		except RuntimeError as e:
+			assert 'offset' in str(e)
+		assert not r.exist('bad')
+	finally:
+		f.close()
+	f = pycorearray.gdsfile(); f.open(fn)
+	try:
+		# the scale is kept
+		for nm in ('m', 'm2'):
+			assert np.allclose(f.root().index(nm).read(), m, rtol=0, atol=1e-12)
+	finally:
+		f.close()
+
+
+def test_compression_nthread():
+	# compression(nthread=) with multiple threads (gdsfmt 1.50.4)
+	import hashlib
+	rng = np.random.default_rng(1000)
+	d = tempfile.mkdtemp()
+	# multiple threads need at least 8MB before compression
+	v = np.tile(rng.integers(1, 10**6, 5003).astype(np.int32), 440)[:2200001]
+	md5 = {}
+	cwd = os.getcwd()
+	os.chdir(d)
+	try:
+		for k in (1, 2, 3):
+			fn = 'n%d.gds' % k
+			f = pycorearray.gdsfile(); f.create(fn)
+			try:
+				n = f.root().add('x', v, closezip=True)
+				n.compression('ZIP_RA', nthread=k)
+				assert np.array_equal(n.read(), v), k
+			finally:
+				f.close()
+			f = pycorearray.gdsfile(); f.open(fn)
+			try:
+				n = f.root().index('x')
+				assert np.array_equal(n.read(), v), k
+				for i in (2200000 - 9, 1000000, 0):
+					assert np.array_equal(n.read(start=[i], count=[10]),
+						v[i:i+10]), (k, i)
+			finally:
+				f.close()
+			with open(fn, 'rb') as fh:
+				md5[k] = hashlib.md5(fh.read()).hexdigest()
+		# the same for any number of threads more than one
+		assert md5[2] == md5[3] and md5[1] != md5[2]
+		# no temporary file is left
+		assert sorted(os.listdir('.')) == ['n1.gds', 'n2.gds', 'n3.gds']
+		f = pycorearray.gdsfile(); f.open('n1.gds', readonly=False)
+		try:
+			n = f.root().index('x')
+			for k in (0, -1, 1.5, True, '2'):
+				try:
+					n.compression('LZ4_RA', nthread=k)
+					assert False, 'an invalid nthread should fail'
+				except ValueError:
+					pass
+			assert n.description()['compress'].startswith('ZIP_RA')
+		finally:
+			f.close()
+	finally:
+		os.chdir(cwd)
 
 
 def test_c_api_capsule():
