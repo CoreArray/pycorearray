@@ -57,14 +57,14 @@ static void gcs_error_hint(void *pd, const CurlResponseInfo *info,
 		snprintf(err + cur, err_size - cur,
 			" [Hint: OAuth2 access tokens expire after about an hour; "
 			"obtain a fresh token (e.g. `gcloud auth print-access-token`) "
-			"and call gdsCloudConfigGCS() again]");
+			"and call " GDSCLOUD_CONFIG_GCS " again]");
 	}
 	else if ((info->http_code == 401 || info->http_code == 403) &&
 		!gcs->access_token[0])
 	{
 		snprintf(err + cur, err_size - cur,
 			" [Hint: no credentials are configured, so the request was sent "
-			"anonymously; see ?gdsCloudConfigGCS]");
+			"anonymously; see " GDSCLOUD_CONFIG_GCS "]");
 	}
 }
 

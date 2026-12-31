@@ -182,7 +182,16 @@ src_fnlst = corearray_fnlst + zlib_fnlst + lz4_fnlst + pycorearray_fnlst
 define_cloud = []
 if cloud is not None:
 	src_fnlst += cloud_fnlst
-	define_cloud = [ ('PYCOREARRAY_WITH_CLOUD', None) ]
+	define_cloud = [
+		('PYCOREARRAY_WITH_CLOUD', None),
+		# the strings of the cloud core about its host, instead of the R
+		# package gdscloud (see src/cloud/cloud_stream.h)
+		('GDSCLOUD_USER_AGENT',
+			'"pycorearray (Python package; +https://github.com/CoreArray/pycorearray)"'),
+		('GDSCLOUD_CONFIG_S3', '"pycorearray.cloud.config_s3()"'),
+		('GDSCLOUD_CONFIG_GCS', '"pycorearray.cloud.config_gcs()"'),
+		('GDSCLOUD_CONFIG_AZURE', '"pycorearray.cloud.config_azure()"'),
+	]
 	extra_compile_args += cloud[0]
 	extra_link_args += cloud[1]
 

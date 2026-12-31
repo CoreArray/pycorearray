@@ -14,6 +14,7 @@ Routes of the file server:
   /login/<f>      302 to /signin/page, like a download behind a login
   /signin/<f>     200 with an HTML page larger than the size probe
   /html/<f>       200 with a short HTML page, no redirect
+  /ua/<f>         403 unless the User-Agent is the one of pycorearray
 """
 
 import http.server
@@ -89,6 +90,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 			self.html(200)
 		elif mode == 'html':
 			self.html(1)
+		elif mode == 'ua':
+			if self.headers.get('User-Agent', '').startswith('pycorearray ('):
+				self.serve(fname, 'data')
+			else:
+				self.reply(403, b'{"error":"unknown client"}')
 		elif mode == 'flaky':
 			if Handler.counter % 3 != 0:
 				self.reply(503, b'<Error><Code>SlowDown</Code></Error>')

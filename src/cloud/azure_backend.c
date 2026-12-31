@@ -144,7 +144,8 @@ static void azure_error_hint(void *pd, const CurlResponseInfo *info,
 		snprintf(err + cur, err_size - cur,
 			" [Hint: OAuth2 access tokens expire after about an hour; obtain "
 			"a fresh token (e.g. `az account get-access-token --resource "
-			"https://storage.azure.com/`) and call gdsCloudConfigAzure() again]");
+			"https://storage.azure.com/`) and call " GDSCLOUD_CONFIG_AZURE
+			" again]");
 	}
 	else if ((info->http_code == 401 || info->http_code == 403 ||
 		info->http_code == 404) &&
@@ -152,7 +153,7 @@ static void azure_error_hint(void *pd, const CurlResponseInfo *info,
 	{
 		snprintf(err + cur, err_size - cur,
 			" [Hint: no credentials are configured, so the request was sent "
-			"anonymously; see ?gdsCloudConfigAzure]");
+			"anonymously; see " GDSCLOUD_CONFIG_AZURE "]");
 	}
 }
 
@@ -217,8 +218,7 @@ void *azure_provider_create(const char *url, const char *account_name,
 	if (!account_name || !account_name[0])
 	{
 		snprintf(err, err_size, "the Azure storage account name is required "
-			"(see ?gdsCloudConfigAzure or the AZURE_STORAGE_ACCOUNT "
-			"environment variable)");
+			"(see " GDSCLOUD_CONFIG_AZURE GDSCLOUD_AZURE_ACCOUNT_FALLBACK ")");
 		return NULL;
 	}
 	char container[256];

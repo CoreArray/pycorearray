@@ -624,6 +624,22 @@ def test_s3_compatible_endpoint(server):
 		cloud.open('s3://data/missing.gds')
 
 
+def test_user_agent_and_hints(server):
+	# requests are sent with the User-Agent of pycorearray, and the hints in
+	# error messages name the Python functions, not those of R gdscloud
+	f = cloud.open(server['url'] + '/ua/test.gds')
+	read_all(f, server['ref'], ['position'])
+	f.close()
+	cloud.config_s3(aws_access_key_id='', aws_secret_access_key='',
+		endpoint=server['url'])
+	with pytest.raises(OSError, match=r'anonymously; see pycorearray\.cloud\.config_s3\(\)'):
+		cloud.open('s3://auth/test.gds')
+	cloud.config_azure(account_name='acc', account_key='', sas_token='',
+		access_token='', endpoint=server['url'])
+	with pytest.raises(OSError, match=r'anonymously; see pycorearray\.cloud\.config_azure\(\)'):
+		cloud.open('az://auth/test.gds')
+
+
 def test_azure_custom_endpoint(server):
 	cloud.config_azure(account_name='devstoreaccount1', account_key=AZURITE_KEY,
 		sas_token='', access_token='', endpoint=server['url'])

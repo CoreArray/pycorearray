@@ -190,7 +190,7 @@ static void s3_error_hint(void *pd, const CurlResponseInfo *info,
 	{
 		snprintf(err + cur, err_size - cur,
 			" [Hint: bucket region is '%s' but the request was signed for "
-			"'%s'; set region='%s' in gdsCloudConfigS3()]",
+			"'%s'; set region='%s' in " GDSCLOUD_CONFIG_S3 "]",
 			info->bucket_region, s3->region, info->bucket_region);
 	}
 	else if ((info->http_code == 403 || info->http_code == 401) &&
@@ -198,7 +198,7 @@ static void s3_error_hint(void *pd, const CurlResponseInfo *info,
 	{
 		snprintf(err + cur, err_size - cur,
 			" [Hint: no credentials are configured, so the request was sent "
-			"anonymously; see ?gdsCloudConfigS3]");
+			"anonymously; see " GDSCLOUD_CONFIG_S3 "]");
 	}
 }
 

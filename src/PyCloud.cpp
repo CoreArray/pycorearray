@@ -210,9 +210,11 @@ static const char *param(PyObject *dict, const char *name)
 
 /// the user interrupt check of a transfer: runs the Python signal handlers
 /// (the GIL is held while reading), and a KeyboardInterrupt is kept as the
-/// pending exception
+/// pending exception; a thread without the GIL (e.g., created by CoreArray)
+/// can not call Python, and leaves the check to the thread with the GIL
 static int py_pending_interrupt(void)
 {
+	if (!PyGILState_Check()) return 0;
 	if (PyErr_Occurred()) return 1;
 	return (PyErr_CheckSignals() != 0) ? 1 : 0;
 }

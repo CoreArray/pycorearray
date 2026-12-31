@@ -30,6 +30,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The bundled CoreArray library is updated to the version in the R package
   gdsfmt v1.50.4, which fixes most of the bugs below; those on node objects,
   `delete()` and `unload()` are fixed in pycorearray.
+- The bundled code of cloud access is updated to the version in the R package
+  gdscloud v1.1.1. Requests are sent with the User-Agent "pycorearray (Python
+  package; +https://github.com/CoreArray/pycorearray)" instead of the one of
+  gdscloud.
 - New "sp.*" nodes are stored in a new format of sparse arrays, which makes
   the files smaller, but the nodes cannot be read by pycorearray 0.2.3 or
   earlier (and gdsfmt before v1.50.4); their trait is, e.g., "SpInt32"
@@ -127,6 +131,13 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The C function `GDS_Array_ReadDataEx()` in the C API might fail on a
   variable-length string node, if no string was selected up to the end of the
   node.
+- The hints in the error messages of cloud access named the R functions of
+  gdscloud (e.g., `gdsCloudConfigS3()`) instead of
+  `pycorearray.cloud.config_s3()` and the like.
+- In a process forked after more than one file on cloud storage had been
+  opened (e.g., by `multiprocessing` with the "fork" start method), only the
+  file read first got a new connection; the others kept using the connections
+  of the parent process.
 
 ## [0.2.3] - 2026-12-24
 
